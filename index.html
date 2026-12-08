@@ -215,7 +215,7 @@ function gdFetch(url, opts) {
   });
 }
 function gdFind(q) {
-  var u = "https://www.googleapis.com/drive/v3/files?fields=files(id,name,modifiedTime)&pageSize=20&q=" + encodeURIComponent(q + " and trashed=false");
+  var u = "https://www.googleapis.com/drive/v3/files?fields=files(id,name,modifiedTime)&orderBy=modifiedTime%20desc&pageSize=20&q=" + encodeURIComponent(q + " and trashed=false");
   return gdFetch(u).then(function (r) { return r.json(); }).then(function (d) { return d.files || []; });
 }
 function gdEnsureFolder(name, parentId) {
@@ -251,12 +251,17 @@ function gdInitFolders() {
   }).then(function (ids) { GD.inboxId = ids[0]; GD.resultsId = ids[1]; });
 }
 function gdReadState() {
-  var p = GD.stateId ? Promise.resolve(GD.stateId)
-    : gdFind("name='mobile_state.json' and '" + GD.rootId + "' in parents").then(function (fs) {
-        if (!fs.length) throw new Error("PC 먼데이가 아직 mobile_state.json 을 만들지 않았어요. PC에서 /최신 후 잠시 기다려 주세요.");
-        GD.stateId = fs[0].id; return GD.stateId;
-      });
-  return p.then(gdDownloadJson);
+  return gdFind("name='mobile_state.json' and '" + GD.rootId + "' in parents").then(function (fs) {
+    if (!fs.length) throw new Error("PC 먼데이(v138 이상)가 아직 mobile_state.json 을 올리지 않았어요. 제어 탭에서 [전체 업데이트] 후 잠시 기다려 주세요.");
+    GD.stateId = fs[0].id;
+    return gdDownloadJson(GD.stateId);
+  });
+}
+function gdReadAttFallback() {
+  return gdFind("name='attendance_book.json'").then(function (fs) {
+    if (!fs.length) return null;
+    return gdDownloadJson(fs[0].id).catch(function () { return null; });
+  }).catch(function () { return null; });
 }
 function gdSendCmd(cmd) {
   var id = uid();
@@ -303,8 +308,10 @@ $("theme-btn").addEventListener("click", function () {
   setTheme(document.documentElement.getAttribute("data-theme") === "black" ? "white" : "black");
 });
 
+var SYNC_OK = false, SYNC_ERR = "";
 function applyState(d) {
   if (!d || typeof d !== "object") return;
+  SYNC_OK = true; SYNC_ERR = "";
   ST = d;
   NOTE_UI.stars = {}; ((ST.notes && ST.notes.stars) || []).forEach(function (t) { NOTE_UI.stars[t] = 1; });
   var u = $("usage-pill"), us = ST.usage || {};
@@ -323,7 +330,33 @@ function applyState(d) {
 }
 function syncState(showErr) {
   if (!GD.token || !GD.rootId) return;
-  gdReadState().then(applyState).catch(function (e) { if (showErr) toast(e.message || "동기화 실패"); });
+  gdReadState().then(applyState).catch(function (e) {
+    SYNC_OK = false;
+    SYNC_ERR = (e && e.message) || "PC 먼데이 동기화 파일을 읽지 못했어요.";
+    if (showErr) toast(SYNC_ERR, 4500);
+    gdReadAttFallback().then(function (att) {
+      if (att && typeof att === "object") {
+        ST.att = { marks: att.marks || {}, memos: att.memos || [], history: (att.history || []).slice(-200) };
+      }
+      renderActive();
+    });
+  });
+}
+function makeSyncBanner() {
+  if (SYNC_OK || !SYNC_ERR) return null;
+  var c = el("div", "card");
+  c.style.borderColor = "var(--warn)";
+  var h = el("b", "", "⚠️ PC 먼데이 동기화 대기 중"); h.style.color = "var(--warn)";
+  c.appendChild(h);
+  var p = el("div", "tsub", SYNC_ERR); p.style.marginTop = "6px"; p.style.lineHeight = "1.5";
+  c.appendChild(p);
+  var r = el("div", "row"); r.style.marginTop = "8px";
+  var b1 = el("button", "btn primary", "🖥️ 제어 탭에서 전체 업데이트");
+  b1.addEventListener("click", function () { setTab("ctrl"); });
+  var b2 = el("button", "btn", "↻ 다시 확인");
+  b2.addEventListener("click", function () { syncState(true); });
+  r.appendChild(b1); r.appendChild(b2); c.appendChild(r);
+  return c;
 }
 function renderActive() {
   if (TAB === "cal") calRender();
@@ -337,6 +370,7 @@ function renderActive() {
 function calGridStart() { var c = CAL.cur; return addDays(c, -(c.getDay() % 7)); }
 function calRender() {
   var box = $("v-cal"); box.textContent = "";
+  var sb = makeSyncBanner(); if (sb) box.appendChild(sb);
   var c = CAL.cur, s = calGridStart(), today = iso(new Date());
   var marks = (ST.att && ST.att.marks) || {};
   var nav = el("div", "cal-nav");
@@ -481,6 +515,7 @@ function nOutlineLines(text) {
 }
 function notesRender() {
   var box = $("v-notes"); box.textContent = "";
+  var sb = makeSyncBanner(); if (sb) box.appendChild(sb);
   var chips = el("div", "chips");
   ["전체", "중요", "업무", "참고"].forEach(function (k) {
     var b = el("button", "btn" + (NOTE_UI.tab === k ? " on" : ""), k === "중요" ? "☆ 중요" : k);
@@ -633,6 +668,7 @@ $("c-hist").addEventListener("click", function () {
 /* ── 4. 할러데이 (출결 메모 + 교무실→음악실→메인→헤드리스 원격 실행) ── */
 function holRender() {
   var box = $("v-hol"); box.textContent = "";
+  var sb = makeSyncBanner(); if (sb) box.appendChild(sb);
   var today = iso(new Date()), att = ST.att || { marks: {}, memos: [], history: [] }, hol = ST.holiday || { tasks: [] };
   var marked = !!att.marks[today];
   var top = el("div", "card"), hr = el("div", "row");
