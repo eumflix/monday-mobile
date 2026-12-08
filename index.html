@@ -462,7 +462,10 @@ function calRender() {
     row.appendChild(bx); row.appendChild(tx);
     row.addEventListener("click", function () {
       row.classList.add("done"); bx.textContent = "✓";
-      gdSendCmd({ op: "todo_done", id: t.id }).then(function (r) { toast(r.ok ? "업무를 완료했어요." : (r.error || "실패")); });
+      gdSendCmd({ op: "todo_done", tid: t.id }).then(function (r) {
+        if (!r || !r.ok) { row.classList.remove("done"); bx.textContent = ""; }
+        toast(r && r.ok ? "업무를 완료했어요." : ((r && r.error) || "실패"));
+      });
     });
     tc.appendChild(row);
   });
