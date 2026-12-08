@@ -155,6 +155,7 @@
     <div class="chat-top">
       <b id="c-title">오늘 대화</b>
       <span id="c-st" class="pill" hidden></span>
+      <button class="btn" id="c-mode" title="비서 ↔ 클로드 모드 전환">비서</button>
       <button class="btn" id="c-hist">지난 대화</button>
       <button class="btn primary" id="c-new">＋ 새 대화</button>
     </div>
@@ -625,8 +626,26 @@ function openNoteSheet(shown, idx) {
 
 /* ── 3. 대화 ── */
 var CHAT_SIG = "";
+function chatSyncMode(mode) {
+  var isCl = mode === "claude", b = $("c-mode"), inp = $("c-in");
+  if (b) { b.textContent = isCl ? "✦ 클로드" : "비서"; b.classList.toggle("primary", isCl); }
+  if (inp) inp.placeholder = isCl ? "✦ 클로드 모드 (자유롭게 질문·작업)" : "먼데이에게 말하기";
+}
+$("c-mode").addEventListener("click", function () {
+  var cur = (ST.chat && ST.chat.mode) || "assistant";
+  var nxt = cur === "claude" ? "assistant" : "claude";
+  if (!ST.chat) ST.chat = {};
+  ST.chat.mode = nxt;
+  chatSyncMode(nxt);
+  toast(nxt === "claude" ? "✦ 클로드 모드로 전환 중…" : "비서 모드로 전환 중…", 2000);
+  gdSendCmd({ op: "chat_mode", mode: nxt }).then(function (r) {
+    if (r && r.mode) { ST.chat.mode = r.mode; chatSyncMode(r.mode); }
+    toast((ST.chat.mode === "claude") ? "✦ 클로드 모드로 전환했어요." : "비서 모드로 돌아왔어요.");
+  });
+});
 function chatRender() {
   var c = ST.chat || {};
+  chatSyncMode(c.mode || "assistant");
   $("c-title").textContent = c.title || "오늘 대화";
   var st = $("c-st"); st.textContent = "생각 중…"; st.hidden = !c.busy;
   var items = c.items || [], sig = JSON.stringify(items);
