@@ -202,14 +202,25 @@ function toast(msg, ms) { var t = $("toast"); t.textContent = msg; t.hidden = fa
 
 /* ── Google Drive v3 API 클라이언트 ── */
 var GD = { token: "", cid: "", rootId: "", inboxId: "", resultsId: "", stateId: "", tokenClient: null };
-var LS_CID = "monday_mobile_cid", LS_THEME = "monday_mobile_theme";
+var LS_CID = "monday_mobile_cid", LS_THEME = "monday_mobile_theme", LS_TOK = "monday_mobile_tok", LS_ST = "monday_mobile_st";
+function saveToken(tok, expSec) {
+  try { localStorage.setItem(LS_TOK, JSON.stringify({ t: tok, exp: Date.now() + Math.max(60, (Number(expSec) || 3500) - 60) * 1000 })); } catch (e) {}
+}
+function loadToken() {
+  try {
+    var d = JSON.parse(localStorage.getItem(LS_TOK) || "null");
+    if (d && d.t && d.exp > Date.now()) return d.t;
+  } catch (e) {}
+  return "";
+}
+function clearToken() { GD.token = ""; try { localStorage.removeItem(LS_TOK); } catch (e) {} }
 
 function gdFetch(url, opts) {
   opts = opts || {};
   opts.headers = opts.headers || {};
   opts.headers.Authorization = "Bearer " + GD.token;
   return fetch(url, opts).then(function (r) {
-    if (r.status === 401) { $("auth-gate").hidden = false; throw new Error("로그인이 만료됐어요. 다시 연결해 주세요."); }
+    if (r.status === 401) { clearToken(); $("auth-gate").hidden = false; throw new Error("로그인 유효시간(1시간)이 지나 다시 연결이 필요해요."); }
     if (!r.ok) throw new Error("Drive HTTP " + r.status);
     return r;
   });
@@ -252,7 +263,7 @@ function gdInitFolders() {
 }
 function gdReadState() {
   return gdFind("name='mobile_state.json' and '" + GD.rootId + "' in parents").then(function (fs) {
-    if (!fs.length) throw new Error("PC 먼데이(v138 이상)가 아직 mobile_state.json 을 올리지 않았어요. 제어 탭에서 [전체 업데이트] 후 잠시 기다려 주세요.");
+    if (!fs.length) throw new Error("구글 드라이브는 연결됐어요! PC 먼데이가 아직 구버전(v138 미만)이라 동기화 파일(mobile_state.json)이 없어요. PC에서 '/최신'을 실행하거나 제어 탭에서 PC에 '/최신'을 보내 주세요.");
     GD.stateId = fs[0].id;
     return gdDownloadJson(GD.stateId);
   });
@@ -313,6 +324,7 @@ function applyState(d) {
   if (!d || typeof d !== "object") return;
   SYNC_OK = true; SYNC_ERR = "";
   ST = d;
+  try { localStorage.setItem(LS_ST, JSON.stringify(d)); } catch (e) {}
   NOTE_UI.stars = {}; ((ST.notes && ST.notes.stars) || []).forEach(function (t) { NOTE_UI.stars[t] = 1; });
   var u = $("usage-pill"), us = ST.usage || {};
   if (us.pct !== null && us.pct !== undefined) {
@@ -333,12 +345,13 @@ function syncState(showErr) {
   gdReadState().then(applyState).catch(function (e) {
     SYNC_OK = false;
     SYNC_ERR = (e && e.message) || "PC 먼데이 동기화 파일을 읽지 못했어요.";
+    renderActive();
     if (showErr) toast(SYNC_ERR, 4500);
     gdReadAttFallback().then(function (att) {
       if (att && typeof att === "object") {
         ST.att = { marks: att.marks || {}, memos: att.memos || [], history: (att.history || []).slice(-200) };
+        renderActive();
       }
-      renderActive();
     });
   });
 }
@@ -346,12 +359,12 @@ function makeSyncBanner() {
   if (SYNC_OK || !SYNC_ERR) return null;
   var c = el("div", "card");
   c.style.borderColor = "var(--warn)";
-  var h = el("b", "", "⚠️ PC 먼데이 동기화 대기 중"); h.style.color = "var(--warn)";
+  var h = el("b", "", "⚠️ PC 먼데이 업데이트 대기 중"); h.style.color = "var(--warn)";
   c.appendChild(h);
   var p = el("div", "tsub", SYNC_ERR); p.style.marginTop = "6px"; p.style.lineHeight = "1.5";
   c.appendChild(p);
   var r = el("div", "row"); r.style.marginTop = "8px";
-  var b1 = el("button", "btn primary", "🖥️ 제어 탭에서 전체 업데이트");
+  var b1 = el("button", "btn primary", "🖥️ 제어 탭 열기");
   b1.addEventListener("click", function () { setTab("ctrl"); });
   var b2 = el("button", "btn", "↻ 다시 확인");
   b2.addEventListener("click", function () { syncState(true); });
@@ -994,6 +1007,12 @@ $("ref-btn").addEventListener("click", function () {
   toast("새로고침했어요.", 1500);
 });
 
+function onConnected() {
+  $("auth-gate").hidden = true;
+  renderActive();
+  syncState(true);
+  ccLoad(true);
+}
 function startAuth() {
   var cid = ($("cid-in").value || "").trim();
   if (!cid) { $("auth-err").textContent = "Google OAuth Client ID 를 입력해 주세요."; return; }
@@ -1009,11 +1028,8 @@ function startAuth() {
     callback: function (resp) {
       if (resp.error) { $("auth-err").textContent = "로그인 실패: " + resp.error; return; }
       GD.token = resp.access_token;
-      gdInitFolders().then(function () {
-        $("auth-gate").hidden = true;
-        syncState(true);
-        ccLoad(true);
-      }).catch(function (e) { $("auth-err").textContent = e.message || "드라이브 연결 실패"; });
+      saveToken(resp.access_token, resp.expires_in);
+      gdInitFolders().then(onConnected).catch(function (e) { $("auth-err").textContent = e.message || "드라이브 연결 실패"; });
     }
   });
   GD.tokenClient.requestAccessToken({ prompt: "" });
@@ -1022,10 +1038,22 @@ $("auth-btn").addEventListener("click", startAuth);
 
 (function init() {
   try { var th = localStorage.getItem(LS_THEME); if (th) setTheme(th); } catch (e) {}
+  try { var cached = JSON.parse(localStorage.getItem(LS_ST) || "null"); if (cached && typeof cached === "object") ST = cached; } catch (e) {}
   var m = /[?&]cid=([^&]+)/.exec(location.search);
   var savedCid = (m && decodeURIComponent(m[1])) || "";
   if (!savedCid) { try { savedCid = localStorage.getItem(LS_CID) || ""; } catch (e) {} }
   if (savedCid) $("cid-in").value = savedCid;
+  var savedTok = loadToken();
+  if (savedTok && savedCid) {
+    GD.cid = savedCid;
+    GD.token = savedTok;
+    $("auth-gate").hidden = true;
+    renderActive();
+    gdInitFolders().then(onConnected).catch(function () {
+      clearToken();
+      $("auth-gate").hidden = false;
+    });
+  }
   setInterval(function () { if (!document.hidden && GD.token && GD.rootId) { syncState(false); if (TAB === "ctrl") ccLoad(true); } }, 10000);
 })();
 </script>
