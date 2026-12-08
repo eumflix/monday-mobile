@@ -557,6 +557,8 @@ function notesRender() {
     l1.appendChild(el("span", "nt-who", r.s || "(보낸이 모름)"));
     if (r.sec) l1.appendChild(el("span", "nt-bd sec", "🔒 보안"));
     else if (N_KIND[r.k] && r.k !== "skip") l1.appendChild(el("span", "nt-bd " + r.k, N_KIND[r.k]));
+    if (r.img) l1.appendChild(el("span", "nt-bd", "🖼️"));
+    if (r.att && r.att.length) l1.appendChild(el("span", "nt-bd", "📎" + r.att.length));
     l1.appendChild(el("span", "nt-when", nFmtWhen(r.t)));
     var on = !!NOTE_UI.stars[r.t], st = el("button", "nt-star" + (on ? " on" : ""), on ? "★" : "☆");
     st.addEventListener("click", function (e) {
@@ -571,6 +573,14 @@ function notesRender() {
     row.addEventListener("click", function () { openNoteSheet(shown, idx); });
     box.appendChild(row);
   });
+}
+function gdLoadDriveBlob(relPath) {
+  var bn = String(relPath || "").split("/").pop();
+  if (!bn) return Promise.reject(new Error("파일 이름 없음"));
+  return gdFind("name='" + bn.replace(/'/g, "\\'") + "'").then(function (fs) {
+    if (!fs.length) throw new Error("드라이브에서 파일을 아직 찾지 못했어요.");
+    return gdFetch("https://www.googleapis.com/drive/v3/files/" + fs[0].id + "?alt=media", { cache: "no-store" });
+  }).then(function (r) { return r.blob(); });
 }
 function openNoteSheet(shown, idx) {
   var r = shown[idx], sh = $("sheet"); sh.hidden = false; sh.textContent = "";
@@ -594,6 +604,40 @@ function openNoteSheet(shown, idx) {
   var bc = el("div", "card"); bc.style.marginTop = "10px";
   bc.appendChild(el("div", "body-pre", (r.b || "").trim() || "(본문을 읽지 못했거나 보안 쪽지예요)"));
   b.appendChild(bc);
+  if (r.att && r.att.length) {
+    var ac = el("div", "card"); ac.appendChild(el("b", "", "📎 첨부파일 (" + r.att.length + ")"));
+    r.att.forEach(function (a) {
+      var d = el("div"); d.style.marginTop = "6px";
+      if (a.file) {
+        var bt = el("button", "btn", "⬇ " + a.name);
+        bt.addEventListener("click", function () {
+          toast("드라이브에서 여는 중…", 2000);
+          gdLoadDriveBlob(a.file).then(function (blob) {
+            var u = URL.createObjectURL(blob), lk = el("a");
+            lk.href = u; lk.download = a.name; document.body.appendChild(lk); lk.click(); lk.remove();
+            setTimeout(function () { URL.revokeObjectURL(u); }, 30000);
+          }).catch(function (e) { toast((e && e.message) || "첨부파일을 열지 못했어요."); });
+        });
+        d.appendChild(bt);
+      } else {
+        d.appendChild(el("span", "tsub", "• " + a.name + " (PC에서 내려받으면 자동 보관)"));
+      }
+      ac.appendChild(d);
+    });
+    b.appendChild(ac);
+  }
+  if (r.img) {
+    var ic = el("div", "card"); ic.appendChild(el("b", "", "🖼️ 본문 화면"));
+    var stI = el("div", "tsub", "이미지를 불러오는 중…"); stI.style.marginTop = "6px";
+    ic.appendChild(stI); b.appendChild(ic);
+    gdLoadDriveBlob(r.img).then(function (blob) {
+      var u = URL.createObjectURL(blob), im = el("img");
+      im.src = u; im.alt = "쪽지 본문 이미지";
+      im.style.width = "100%"; im.style.borderRadius = "8px"; im.style.marginTop = "8px";
+      im.addEventListener("click", function () { window.open(u, "_blank", "noopener"); });
+      stI.remove(); ic.appendChild(im);
+    }).catch(function (e) { stI.textContent = (e && e.message) || "이미지를 아직 드라이브에서 찾지 못했어요."; });
+  }
   if (r.enc) {
     var uc = el("div", "card"); uc.appendChild(el("b", "", "🔒 보안 쪽지 열기"));
     var ur = el("div", "row"); ur.style.marginTop = "8px";
