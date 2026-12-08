@@ -531,7 +531,7 @@ function notesRender() {
   var box = $("v-notes"); box.textContent = "";
   var sb = makeSyncBanner(); if (sb) box.appendChild(sb);
   var chips = el("div", "chips");
-  ["전체", "중요", "업무", "참고"].forEach(function (k) {
+  ["전체", "중요", "업무", "참고", "보낸"].forEach(function (k) {
     var b = el("button", "btn" + (NOTE_UI.tab === k ? " on" : ""), k === "중요" ? "☆ 중요" : k);
     b.addEventListener("click", function () { NOTE_UI.tab = k; notesRender(); });
     chips.appendChild(b);
@@ -549,13 +549,15 @@ function notesRender() {
     if (NOTE_UI.tab === "중요" && !NOTE_UI.stars[r.t]) return false;
     if (NOTE_UI.tab === "업무" && r.k !== "todo") return false;
     if (NOTE_UI.tab === "참고" && r.k !== "info") return false;
+    if (NOTE_UI.tab === "보낸" && !r.sent) return false;
     return !q || ((r.s || "") + " " + (r.ti || "") + " " + (r.g || "") + " " + (r.b || "")).toLowerCase().indexOf(q) >= 0;
   });
   if (!shown.length) { box.appendChild(el("div", "none", "표시할 쪽지가 없어요.")); return; }
   shown.forEach(function (r, idx) {
     var row = el("div", "nt-row"), l1 = el("div", "nt-l1");
-    l1.appendChild(el("span", "nt-who", r.s || "(보낸이 모름)"));
+    l1.appendChild(el("span", "nt-who", (r.sent ? "→ " : "") + (r.s || "(보낸이 모름)")));
     if (r.sec) l1.appendChild(el("span", "nt-bd sec", "🔒 보안"));
+    else if (r.sent) l1.appendChild(el("span", "nt-bd info", "📤 보낸"));
     else if (N_KIND[r.k] && r.k !== "skip") l1.appendChild(el("span", "nt-bd " + r.k, N_KIND[r.k]));
     if (r.img) l1.appendChild(el("span", "nt-bd", "🖼️"));
     if (r.att && r.att.length) l1.appendChild(el("span", "nt-bd", "📎" + r.att.length));
