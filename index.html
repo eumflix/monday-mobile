@@ -42,11 +42,22 @@
   .view { display: none; padding: 12px; }
   .view.on { display: block; }
   .view.chat-v.on { display: flex; flex-direction: column; height: 100%; padding: 0; }
-  nav.bot { flex: none; display: grid; grid-template-columns: repeat(4, 1fr); background: var(--head);
-            border-top: 1px solid var(--line); padding: 4px 4px calc(6px + env(safe-area-inset-bottom)); }
+  nav.bot { flex: none; display: grid; grid-template-columns: repeat(5, 1fr); background: var(--head);
+            border-top: 1px solid var(--line); padding: 4px 2px calc(6px + env(safe-area-inset-bottom)); }
   nav.bot button { border: 0; background: transparent; padding: 6px 2px; display: flex; flex-direction: column; align-items: center; gap: 2px; color: var(--muted); font-size: 11px; font-weight: 600; border-radius: 8px; }
   nav.bot button .ic { font-size: 18px; line-height: 1.1; }
   nav.bot button.on { color: var(--brand); }
+  .cc-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--muted); }
+  .cc-dot.on { background: var(--ok); }
+  .cc-dot.late { background: var(--warn); }
+  .cc-sw { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 13px; }
+  .cc-sw .btns { display: flex; gap: 4px; flex-wrap: wrap; }
+  .cc-sw .btn { padding: 4px 8px; font-size: 12px; }
+  .cc-sw .btn.on { background: var(--brand); color: var(--brand-fg); }
+  .cc-act { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 8px; }
+  .cc-act .btn { padding: 5px 9px; font-size: 12px; }
+  .cc-res { margin-top: 8px; padding: 8px 10px; border-radius: 6px; background: var(--panel); border: 1px solid var(--line); font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow-y: auto; }
+  .cc-scr { width: 100%; border-radius: 6px; border: 1px solid var(--line); cursor: crosshair; display: block; }
   .sec-h { display: flex; align-items: center; gap: 6px; margin: 14px 2px 8px; font-size: 13px; font-weight: 700; color: var(--muted); }
   .sec-h:first-child { margin-top: 0; }
   .sec-h b { color: var(--text); font-size: 14px; }
@@ -154,6 +165,7 @@
     </div>
   </section>
   <section id="v-hol" class="view"></section>
+  <section id="v-ctrl" class="view"></section>
 </main>
 
 <nav class="bot" id="bot-nav">
@@ -161,6 +173,7 @@
   <button data-v="notes"><span class="ic">📨</span><span>쪽지</span></button>
   <button data-v="chat"><span class="ic">💬</span><span>대화</span></button>
   <button data-v="hol"><span class="ic">⚡</span><span>할러데이</span></button>
+  <button data-v="ctrl"><span class="ic">🖥️</span><span>제어</span></button>
 </nav>
 
 <div id="auth-gate">
@@ -317,6 +330,7 @@ function renderActive() {
   else if (TAB === "notes") notesRender();
   else if (TAB === "chat") chatRender();
   else if (TAB === "hol") holRender();
+  else if (TAB === "ctrl") ccRender();
 }
 
 /* ── 1. 일정 ── */
@@ -720,18 +734,229 @@ function openAttHistSheet(qStr) {
   sh.appendChild(b);
 }
 
+/* ── 5. 먼데이 제어센터 (먼데이_관리/nodes · inbox · results · screens 직접 연동) ── */
+var CC = { loaded: false, busy: false, err: "", nodes: [], folder: {}, res: {}, cmdText: {} };
+function ccSafeName(name) { return String(name || "PC").replace(/[\\/:*?"<>|\s]+/g, "_").replace(/^_+|_+$/g, "") || "PC"; }
+function ccAgo(sec) {
+  sec = Math.max(0, Math.floor(sec || 0));
+  if (sec < 60) return "방금";
+  if (sec < 3600) return Math.floor(sec / 60) + "분 전";
+  if (sec < 86400) return Math.floor(sec / 3600) + "시간 전";
+  return Math.floor(sec / 86400) + "일 전";
+}
+function ccLevel(age) { return age <= 300 ? "on" : age <= 1800 ? "late" : "off"; }
+function ccFmtTok(v) { v = Number(v) || 0; return v >= 1e6 ? (v / 1e6).toFixed(1) + "M" : v >= 1e3 ? Math.round(v / 1e3) + "k" : String(v); }
+function ccFolder(name, parentId) {
+  var key = (parentId || GD.rootId) + "/" + name;
+  if (CC.folder[key]) return Promise.resolve(CC.folder[key]);
+  return gdEnsureFolder(name, parentId || GD.rootId).then(function (id) { CC.folder[key] = id; return id; });
+}
+function ccLoad(soft) {
+  if (!GD.token || !GD.rootId || CC.busy) return;
+  CC.busy = true; if (!soft && TAB === "ctrl") ccRender();
+  ccFolder("nodes", GD.rootId).then(function (nid) {
+    return gdFind("'" + nid + "' in parents and name contains '.json'");
+  }).then(function (fs) {
+    return Promise.all(fs.map(function (f) { return gdDownloadJson(f.id).catch(function () { return null; }); }));
+  }).then(function (arr) {
+    var now = Date.now() / 1000;
+    CC.nodes = arr.filter(function (d) { return d && d.name; }).map(function (d) {
+      d.age = Math.max(0, now - Number(d.ts || 0));
+      d.lv = ccLevel(d.age);
+      return d;
+    }).sort(function (a, b) {
+      var o = { on: 0, late: 1, off: 2 };
+      return (o[a.lv] - o[b.lv]) || String(a.name).localeCompare(String(b.name), "ko");
+    });
+    CC.loaded = true; CC.busy = false; CC.err = "";
+    if (TAB === "ctrl") ccRender();
+  }).catch(function (e) {
+    CC.busy = false; CC.err = (e && e.message) || "컴퓨터 상태를 읽지 못했어요.";
+    if (TAB === "ctrl") ccRender();
+  });
+}
+function ccSend(nodeName, text, onResult) {
+  var cid = uid().slice(0, 10);
+  var payload = { id: cid, from: "모바일", to: nodeName, text: text, ts: Date.now() / 1000 };
+  return ccFolder("inbox", GD.rootId).then(function (inbId) {
+    return ccFolder(ccSafeName(nodeName), inbId);
+  }).then(function (boxId) {
+    return gdUploadJson(cid + ".json", boxId, payload);
+  }).then(function () {
+    toast("'" + nodeName + "'에 지시를 보냈어요.");
+    return ccFolder("results", GD.rootId).then(function (resId) {
+      var tries = 0;
+      function pollRes() {
+        tries++;
+        gdFind("name='" + cid + ".json' and '" + resId + "' in parents").then(function (fs) {
+          if (fs.length) {
+            gdDownloadJson(fs[0].id).then(function (d) {
+              if (d) {
+                CC.res[nodeName] = d.text || "(완료)";
+                if (TAB === "ctrl") ccRender();
+                if (onResult) onResult(d);
+              }
+            }).catch(function () {});
+          } else if (tries < 20) {
+            setTimeout(pollRes, 2000);
+          }
+        }).catch(function () {});
+      }
+      setTimeout(pollRes, 1800);
+    });
+  }).catch(function (e) { toast((e && e.message) || "지시 전송 실패"); });
+}
+function ccOpenScreen(nodeName, imgPath, size) {
+  var fname = String(imgPath || "").split("/").pop();
+  if (!fname) return;
+  var sh = $("sheet"); sh.hidden = false; sh.textContent = "";
+  var h = el("div", "sheet-h"), cl = el("button", "btn", "닫기");
+  cl.addEventListener("click", function () { sh.hidden = true; });
+  h.appendChild(el("b", "", nodeName + " 화면")); h.appendChild(cl); sh.appendChild(h);
+  var b = el("div", "sheet-b"); b.appendChild(el("div", "none", "화면 불러오는 중…")); sh.appendChild(b);
+  var f = el("div", "sheet-f");
+  [["다시 찍기", "[캡처]"], ["Enter", "[키] enter"], ["Esc", "[키] esc"], ["스크롤↓", "[스크롤] 아래 3"]].forEach(function (p) {
+    var bt = el("button", "btn", p[0]);
+    bt.addEventListener("click", function () {
+      ccSend(nodeName, p[1], function (d) { if (d && d.image) ccOpenScreen(nodeName, d.image, d.size); });
+    });
+    f.appendChild(bt);
+  });
+  sh.appendChild(f);
+  ccFolder("screens", GD.rootId).then(function (sid) {
+    return gdFind("name='" + fname.replace(/'/g, "\\'") + "' and '" + sid + "' in parents");
+  }).then(function (fs) {
+    if (!fs.length) throw new Error("캡처 이미지를 찾지 못했어요.");
+    return gdFetch("https://www.googleapis.com/drive/v3/files/" + fs[0].id + "?alt=media", { cache: "no-store" });
+  }).then(function (r) { return r.blob(); }).then(function (blob) {
+    b.textContent = "";
+    b.appendChild(el("div", "tsub", "화면을 탭하면 해당 좌표를 원격 클릭합니다."));
+    var img = el("img", "cc-scr"); img.style.marginTop = "8px";
+    img.src = URL.createObjectURL(blob);
+    img.addEventListener("click", function (ev) {
+      var rect = img.getBoundingClientRect();
+      var sw = (size && size[0]) || img.naturalWidth || 1920, sh2 = (size && size[1]) || img.naturalHeight || 1080;
+      var x = Math.round(((ev.clientX - rect.left) / (rect.width || 1)) * sw);
+      var y = Math.round(((ev.clientY - rect.top) / (rect.height || 1)) * sh2);
+      ccSend(nodeName, "[클릭] " + x + ", " + y, function () {
+        setTimeout(function () { ccSend(nodeName, "[캡처]", function (d) { if (d && d.image) ccOpenScreen(nodeName, d.image, d.size); }); }, 1200);
+      });
+    });
+    b.appendChild(img);
+  }).catch(function (e) { b.textContent = ""; b.appendChild(el("div", "none", (e && e.message) || "화면 로드 실패")); });
+}
+function ccRender() {
+  var box = $("v-ctrl"); box.textContent = "";
+  var live = CC.nodes.filter(function (n) { return n.lv !== "off"; });
+  var top = el("div", "card");
+  var hr = el("div", "row");
+  hr.appendChild(el("b", "", "먼데이 제어센터"));
+  hr.appendChild(el("span", "grow"));
+  hr.appendChild(el("span", "pill", "온라인 " + live.length + " / " + CC.nodes.length));
+  top.appendChild(hr);
+  var act = el("div", "cc-act");
+  var uAll = el("button", "btn primary", "전체 업데이트");
+  uAll.disabled = !live.length;
+  uAll.addEventListener("click", function () {
+    if (!confirm("온라인 PC " + live.length + "대를 모두 업데이트할까요?")) return;
+    live.forEach(function (n) { ccSend(n.name, "[업데이트]"); });
+  });
+  var dr = el("button", "btn", "일일보고 작성");
+  dr.disabled = !live.length;
+  dr.addEventListener("click", function () {
+    var tgt = live.filter(function (n) { return (n.switches || []).some(function (s) { return s.key === "record_collector" && s.value === true; }); })[0] || live[0];
+    if (tgt && confirm(tgt.name + "에서 일일보고를 작성할까요?")) ccSend(tgt.name, "[일일보고]");
+  });
+  var rf = el("button", "btn", CC.busy ? "…" : "↻ 상태 갱신");
+  rf.addEventListener("click", function () { ccLoad(false); });
+  act.appendChild(uAll); act.appendChild(dr); act.appendChild(rf);
+  top.appendChild(act); box.appendChild(top);
+
+  if (CC.err) { box.appendChild(el("div", "none", CC.err)); return; }
+  if (!CC.loaded) { box.appendChild(el("div", "none", "컴퓨터 상태를 불러오는 중…")); return; }
+  if (!CC.nodes.length) { box.appendChild(el("div", "none", "등록된 컴퓨터가 없어요.")); return; }
+
+  CC.nodes.forEach(function (n) {
+    var c = el("div", "card");
+    var r1 = el("div", "row");
+    r1.appendChild(el("span", "cc-dot " + n.lv));
+    r1.appendChild(el("b", "", n.name));
+    if (n.version) r1.appendChild(el("span", "pill", "v" + n.version));
+    r1.appendChild(el("span", "grow"));
+    r1.appendChild(el("span", "tsub", ccAgo(n.age)));
+    c.appendChild(r1);
+
+    var meta = [];
+    if (n.msgr) meta.push("쪽지: " + n.msgr);
+    if (n.tokens && n.tokens.today) {
+      var tot = 0; Object.keys(n.tokens.today).forEach(function (k) { tot += Number((n.tokens.today[k] && n.tokens.today[k].tok) || 0); });
+      meta.push("오늘 토큰 " + ccFmtTok(tot));
+    }
+    if (meta.length) { var mt = el("div", "tsub", meta.join(" · ")); mt.style.marginTop = "4px"; c.appendChild(mt); }
+
+    (n.switches || []).filter(function (s) { return !s.hidden; }).forEach(function (sw) {
+      var sr = el("div", "cc-sw");
+      sr.appendChild(el("span", "", sw.label || sw.key));
+      var bs = el("div", "btns");
+      var opts = sw.type === "bool" ? [[true, "켜짐"], [false, "꺼짐"]]
+        : Object.keys(sw.options || {}).map(function (k) { return [k, sw.options[k]]; });
+      opts.forEach(function (o) {
+        var bt = el("button", "btn" + (sw.value === o[0] ? " on" : ""), o[1]);
+        bt.addEventListener("click", function () {
+          if (sw.value === o[0]) return;
+          sw.value = o[0]; ccRender();
+          ccSend(n.name, "[설정] " + sw.key + "=" + (typeof o[0] === "boolean" ? (o[0] ? "true" : "false") : o[0]));
+        });
+        bs.appendChild(bt);
+      });
+      sr.appendChild(bs); c.appendChild(sr);
+    });
+
+    var acts = el("div", "cc-act");
+    [["업데이트", "[업데이트]", true], ["재시작", "[재시작]", true], ["화면 보기", "[캡처]", false], ["실행중 앱", "[실행중앱]", false], ["끄기", "[종료]", true]].forEach(function (a) {
+      var bt = el("button", "btn" + (a[0] === "끄기" ? " warn" : ""), a[0]);
+      bt.addEventListener("click", function () {
+        if (a[2] && !confirm(n.name + "에서 '" + a[0] + "'을 실행할까요?")) return;
+        ccSend(n.name, a[1], function (d) { if (a[1] === "[캡처]" && d && d.image) ccOpenScreen(n.name, d.image, d.size); });
+      });
+      acts.appendChild(bt);
+    });
+    c.appendChild(acts);
+
+    var cr = el("div", "row"); cr.style.marginTop = "8px";
+    var ci = el("input", "inp"); ci.placeholder = n.name + "에 원격 지시 보내기"; ci.value = CC.cmdText[n.name] || "";
+    ci.addEventListener("input", function () { CC.cmdText[n.name] = ci.value; });
+    var cg = el("button", "btn primary", "전송"); cg.style.flex = "none";
+    function doSend() {
+      var txt = (CC.cmdText[n.name] || "").trim(); if (!txt) return;
+      CC.cmdText[n.name] = ""; ci.value = "";
+      ccSend(n.name, txt, function (d) { if (d && d.image) ccOpenScreen(n.name, d.image, d.size); });
+    }
+    cg.addEventListener("click", doSend);
+    ci.addEventListener("keydown", function (e) { if (e.key === "Enter") doSend(); });
+    cr.appendChild(ci); cr.appendChild(cg); c.appendChild(cr);
+
+    if (CC.res[n.name]) c.appendChild(el("div", "cc-res", CC.res[n.name]));
+    box.appendChild(c);
+  });
+}
+
 /* ── 탭·인증·주기 동기화 ── */
 function setTab(v) {
   TAB = v;
-  ["cal", "notes", "chat", "hol"].forEach(function (k) { $("v-" + k).classList.toggle("on", k === v); });
+  ["cal", "notes", "chat", "hol", "ctrl"].forEach(function (k) { $("v-" + k).classList.toggle("on", k === v); });
   Array.prototype.forEach.call($("bot-nav").querySelectorAll("button"), function (b) { b.classList.toggle("on", b.getAttribute("data-v") === v); });
+  if (v === "ctrl" && !CC.loaded) ccLoad(false);
   renderActive();
 }
 $("bot-nav").addEventListener("click", function (e) {
   var b = e.target.closest && e.target.closest("button");
   if (b && b.getAttribute("data-v")) setTab(b.getAttribute("data-v"));
 });
-$("ref-btn").addEventListener("click", function () { syncState(true); toast("새로고침했어요.", 1500); });
+$("ref-btn").addEventListener("click", function () {
+  if (TAB === "ctrl") ccLoad(false); else syncState(true);
+  toast("새로고침했어요.", 1500);
+});
 
 function startAuth() {
   var cid = ($("cid-in").value || "").trim();
@@ -751,6 +976,7 @@ function startAuth() {
       gdInitFolders().then(function () {
         $("auth-gate").hidden = true;
         syncState(true);
+        ccLoad(true);
       }).catch(function (e) { $("auth-err").textContent = e.message || "드라이브 연결 실패"; });
     }
   });
@@ -764,7 +990,7 @@ $("auth-btn").addEventListener("click", startAuth);
   var savedCid = (m && decodeURIComponent(m[1])) || "";
   if (!savedCid) { try { savedCid = localStorage.getItem(LS_CID) || ""; } catch (e) {} }
   if (savedCid) $("cid-in").value = savedCid;
-  setInterval(function () { if (!document.hidden && GD.token && GD.rootId) syncState(false); }, 10000);
+  setInterval(function () { if (!document.hidden && GD.token && GD.rootId) { syncState(false); if (TAB === "ctrl") ccLoad(true); } }, 10000);
 })();
 </script>
 </body>
