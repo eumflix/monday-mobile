@@ -843,6 +843,37 @@ function holRender() {
   }
   box.appendChild(mc);
 
+  var wb = (hol && hol.work_board) || {}, wrows = wb.rows || [], wcnts = wb.counts || [];
+  var wbc = el("div", "card"), wbh = el("div", "row");
+  wbh.appendChild(el("b", "", "📋 오늘 근무판" + (wb.date ? (" (" + wb.date.slice(5) + " · " + wrows.length + "건)") : "")));
+  wbh.appendChild(el("span", "grow"));
+  var wgo = el("button", "btn", "↻ 조회");
+  wgo.addEventListener("click", function () {
+    toast("근무판 조회 요청 중…");
+    gdSendCmd({ op: "hol_run", task: "work_board", arg: "" })
+      .then(function (res) { toast(res && res.ok ? (res.msg || "요청했어요.") : ((res && res.error) || "실패"), 5000); });
+  });
+  wbh.appendChild(wgo); wbc.appendChild(wbh);
+  if (wcnts.length) {
+    var wc = el("div", "chips"); wc.style.marginTop = "6px";
+    wcnts.forEach(function (kv) { wc.appendChild(el("span", "pill", kv[0] + " " + kv[1])); });
+    wbc.appendChild(wc);
+  }
+  if (!wrows.length) {
+    var we = el("div", "tsub", wb.ts ? "조회된 근무상황이 없어요." : "[↻ 조회]를 눌러 오늘 근무판을 불러오세요.");
+    we.style.marginTop = "6px"; wbc.appendChild(we);
+  } else {
+    wrows.forEach(function (r) {
+      var mi = el("div", "mitem");
+      var nm = el("b", "", r.name || ""); nm.style.flex = "none"; mi.appendChild(nm);
+      mi.appendChild(el("span", "pill", r.kind || ""));
+      var info = [r.period || "", r.dest || "", r.status ? ("[" + r.status + "]") : ""].filter(Boolean).join(" · ");
+      var tx = el("span", "tsub", info); tx.style.flex = "1"; mi.appendChild(tx);
+      wbc.appendChild(mi);
+    });
+  }
+  box.appendChild(wbc);
+
   var sh = el("div", "sec-h"); sh.appendChild(el("b", "", "할러데이 작업 실행")); box.appendChild(sh);
   (hol.tasks || []).forEach(function (t) {
     var c = el("div", "card"), r = el("div", "row");
