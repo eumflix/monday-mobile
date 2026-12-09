@@ -533,7 +533,13 @@ function nOutlineLines(text) {
   return out;
 }
 function notesRender() {
-  var box = $("v-notes"); box.textContent = "";
+  var box = $("v-notes");
+  var curInp = box.querySelector("input[type=search]");
+  if (curInp && document.activeElement === curInp && box._renderList) {
+    box._renderList();
+    return;
+  }
+  box.textContent = "";
   var sb = makeSyncBanner(); if (sb) box.appendChild(sb);
   var chips = el("div", "chips");
   ["전체", "중요", "업무", "참고", "보낸"].forEach(function (k) {
@@ -543,43 +549,48 @@ function notesRender() {
   });
   box.appendChild(chips);
   var inp = el("input", "inp"); inp.type = "search"; inp.placeholder = "보낸이·제목·내용 검색"; inp.value = NOTE_UI.q; inp.style.marginBottom = "8px";
+  var list = el("div");
+  function renderList() {
+    list.textContent = "";
+    var q = (NOTE_UI.q || "").trim().toLowerCase();
+    var shown = ((ST.notes && ST.notes.rows) || []).filter(function (r) {
+      if (NOTE_UI.tab === "중요" && !NOTE_UI.stars[r.t]) return false;
+      if (NOTE_UI.tab === "업무" && r.k !== "todo") return false;
+      if (NOTE_UI.tab === "참고" && r.k !== "info") return false;
+      if (NOTE_UI.tab === "보낸" && !r.sent) return false;
+      return !q || ((r.s || "") + " " + (r.ti || "") + " " + (r.g || "") + " " + (r.b || "")).toLowerCase().indexOf(q) >= 0;
+    });
+    if (!shown.length) { list.appendChild(el("div", "none", "표시할 쪽지가 없어요.")); return; }
+    shown.forEach(function (r, idx) {
+      var row = el("div", "nt-row"), l1 = el("div", "nt-l1");
+      l1.appendChild(el("span", "nt-who", (r.sent ? "→ " : "") + (r.s || "(보낸이 모름)")));
+      if (r.sec) l1.appendChild(el("span", "nt-bd sec", "🔒 보안"));
+      else if (r.sent) l1.appendChild(el("span", "nt-bd info", "📤 보낸"));
+      else if (N_KIND[r.k] && r.k !== "skip") l1.appendChild(el("span", "nt-bd " + r.k, N_KIND[r.k]));
+      if (r.img) l1.appendChild(el("span", "nt-bd", "🖼️"));
+      if (r.att && r.att.length) l1.appendChild(el("span", "nt-bd", "📎" + r.att.length));
+      l1.appendChild(el("span", "nt-when", nFmtWhen(r.t)));
+      var on = !!NOTE_UI.stars[r.t], st = el("button", "nt-star" + (on ? " on" : ""), on ? "★" : "☆");
+      st.addEventListener("click", function (e) {
+        e.stopPropagation();
+        if (on) delete NOTE_UI.stars[r.t]; else NOTE_UI.stars[r.t] = 1;
+        renderList(); gdSendCmd({ op: "star", t: r.t, on: !on });
+      });
+      l1.appendChild(st); row.appendChild(l1);
+      if (r.ti) row.appendChild(el("div", "nt-ti", r.ti));
+      var pv = (r.g || (r.b || "")).replace(/\s+/g, " ").trim();
+      row.appendChild(el("div", "nt-pv", pv.slice(0, 110) || "(내용 없음)"));
+      row.addEventListener("click", function () { openNoteSheet(shown, idx); });
+      list.appendChild(row);
+    });
+  }
+  box._renderList = renderList;
   inp.addEventListener("input", function () {
-    NOTE_UI.q = inp.value; var pos = inp.selectionStart; notesRender();
-    var n = box.querySelector("input[type=search]"); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) {} }
+    NOTE_UI.q = inp.value; renderList();
   });
   box.appendChild(inp);
-
-  var q = (NOTE_UI.q || "").trim().toLowerCase();
-  var shown = ((ST.notes && ST.notes.rows) || []).filter(function (r) {
-    if (NOTE_UI.tab === "중요" && !NOTE_UI.stars[r.t]) return false;
-    if (NOTE_UI.tab === "업무" && r.k !== "todo") return false;
-    if (NOTE_UI.tab === "참고" && r.k !== "info") return false;
-    if (NOTE_UI.tab === "보낸" && !r.sent) return false;
-    return !q || ((r.s || "") + " " + (r.ti || "") + " " + (r.g || "") + " " + (r.b || "")).toLowerCase().indexOf(q) >= 0;
-  });
-  if (!shown.length) { box.appendChild(el("div", "none", "표시할 쪽지가 없어요.")); return; }
-  shown.forEach(function (r, idx) {
-    var row = el("div", "nt-row"), l1 = el("div", "nt-l1");
-    l1.appendChild(el("span", "nt-who", (r.sent ? "→ " : "") + (r.s || "(보낸이 모름)")));
-    if (r.sec) l1.appendChild(el("span", "nt-bd sec", "🔒 보안"));
-    else if (r.sent) l1.appendChild(el("span", "nt-bd info", "📤 보낸"));
-    else if (N_KIND[r.k] && r.k !== "skip") l1.appendChild(el("span", "nt-bd " + r.k, N_KIND[r.k]));
-    if (r.img) l1.appendChild(el("span", "nt-bd", "🖼️"));
-    if (r.att && r.att.length) l1.appendChild(el("span", "nt-bd", "📎" + r.att.length));
-    l1.appendChild(el("span", "nt-when", nFmtWhen(r.t)));
-    var on = !!NOTE_UI.stars[r.t], st = el("button", "nt-star" + (on ? " on" : ""), on ? "★" : "☆");
-    st.addEventListener("click", function (e) {
-      e.stopPropagation();
-      if (on) delete NOTE_UI.stars[r.t]; else NOTE_UI.stars[r.t] = 1;
-      notesRender(); gdSendCmd({ op: "star", t: r.t, on: !on });
-    });
-    l1.appendChild(st); row.appendChild(l1);
-    if (r.ti) row.appendChild(el("div", "nt-ti", r.ti));
-    var pv = (r.g || (r.b || "")).replace(/\s+/g, " ").trim();
-    row.appendChild(el("div", "nt-pv", pv.slice(0, 110) || "(내용 없음)"));
-    row.addEventListener("click", function () { openNoteSheet(shown, idx); });
-    box.appendChild(row);
-  });
+  box.appendChild(list);
+  renderList();
 }
 function gdLoadDriveBlob(relPath) {
   var bn = String(relPath || "").split("/").pop();
@@ -836,20 +847,27 @@ function openAttHistSheet(qStr) {
   h.appendChild(el("b", "", "누적 출결 내역 (" + hist.length + ")")); h.appendChild(cl); sh.appendChild(h);
   var b = el("div", "sheet-b");
   var inp = el("input", "inp"); inp.type = "search"; inp.placeholder = "이름·날짜·내용 검색"; inp.value = qStr || "";
-  inp.addEventListener("input", function () { var pos = inp.selectionStart; openAttHistSheet(inp.value); var n = sh.querySelector("input"); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) {} } });
+  var list = el("div");
+  var srcLbl = { memo: "메모", direct: "직접", auto: "자동" };
+  function renderRows() {
+    list.textContent = "";
+    var q = (inp.value || "").trim().toLowerCase();
+    var rows = hist.slice().reverse().filter(function (x) { return !q || ((x.date || "") + " " + (x.text || "")).toLowerCase().indexOf(q) >= 0; });
+    if (!rows.length) list.appendChild(el("div", "none", "기록이 없어요."));
+    rows.forEach(function (x) {
+      var mi = el("div", "mitem");
+      mi.appendChild(el("span", "tsub", x.date || ""));
+      mi.appendChild(el("span", "pill", srcLbl[x.src] || "기록"));
+      var tx = el("span", "", x.text || ""); tx.style.flex = "1"; mi.appendChild(tx);
+      var dl = el("button", "btn warn", "삭제"); dl.style.padding = "3px 8px";
+      dl.addEventListener("click", function () { gdSendCmd({ op: "att", q: { op: "del_hist", id: x.id } }).then(function () { toast("삭제했어요."); sh.hidden = true; }); });
+      mi.appendChild(dl); list.appendChild(mi);
+    });
+  }
+  inp.addEventListener("input", renderRows);
   b.appendChild(inp);
-  var q = (qStr || "").trim().toLowerCase(), srcLbl = { memo: "메모", direct: "직접", auto: "자동" };
-  var rows = hist.slice().reverse().filter(function (x) { return !q || ((x.date || "") + " " + (x.text || "")).toLowerCase().indexOf(q) >= 0; });
-  if (!rows.length) b.appendChild(el("div", "none", "기록이 없어요."));
-  rows.forEach(function (x) {
-    var mi = el("div", "mitem");
-    mi.appendChild(el("span", "tsub", x.date || ""));
-    mi.appendChild(el("span", "pill", srcLbl[x.src] || "기록"));
-    var tx = el("span", "", x.text || ""); tx.style.flex = "1"; mi.appendChild(tx);
-    var dl = el("button", "btn warn", "삭제"); dl.style.padding = "3px 8px";
-    dl.addEventListener("click", function () { gdSendCmd({ op: "att", q: { op: "del_hist", id: x.id } }).then(function () { toast("삭제했어요."); sh.hidden = true; }); });
-    mi.appendChild(dl); b.appendChild(mi);
-  });
+  b.appendChild(list);
+  renderRows();
   sh.appendChild(b);
 }
 
