@@ -374,13 +374,32 @@ function makeSyncBanner() {
   r.appendChild(b1); r.appendChild(b2); c.appendChild(r);
   return c;
 }
-function renderActive() {
+var DEFER_RENDER = false;
+function isTypingIn(box) {
+  var ae = document.activeElement;
+  if (!ae || !box || !box.contains(ae)) return false;
+  var tag = (ae.tagName || "").toUpperCase();
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+}
+function renderActive(force) {
+  var box = $("v-" + TAB);
+  if (!force && TAB !== "chat" && TAB !== "notes" && isTypingIn(box)) {
+    DEFER_RENDER = true;
+    return;
+  }
+  DEFER_RENDER = false;
   if (TAB === "cal") calRender();
   else if (TAB === "notes") notesRender();
   else if (TAB === "chat") chatRender();
   else if (TAB === "hol") holRender();
   else if (TAB === "ctrl") ccRender();
 }
+document.addEventListener("focusout", function () {
+  if (!DEFER_RENDER) return;
+  setTimeout(function () {
+    if (DEFER_RENDER && !isTypingIn($("v-" + TAB))) renderActive(true);
+  }, 150);
+});
 
 /* ── 1. 일정 ── */
 function calGridStart() { var c = CAL.cur; return addDays(c, -(c.getDay() % 7)); }
@@ -787,14 +806,18 @@ function holRender() {
   var mt = el("input", "inp"); mt.type = "text"; mt.placeholder = "예: 홍길동 오늘 2교시 질병지각"; mt.value = ATT_UI.memoText || ""; mt.style.marginTop = "6px";
   mt.addEventListener("input", function () { ATT_UI.memoText = mt.value; });
   function doAdd() {
+    if (madd.disabled) return;
     var txt = (ATT_UI.memoText || "").trim();
     if (!txt) { ATT_UI.memoAsk = "예: 홍길동 오늘 2교시 질병지각"; holRender(); return; }
+    madd.disabled = true;
     toast("출결 메모 저장 중…");
     gdSendCmd({ op: "att", q: { op: "add_memo", date: ATT_UI.memoDate || today, text: txt } }).then(function (r) {
+      madd.disabled = false;
       if (!r || !r.ok) { ATT_UI.memoAsk = (r && r.error) || "메모를 알아듣지 못했어요."; holRender(); return; }
-      ATT_UI.memoText = ""; ATT_UI.memoAsk = "";
+      ATT_UI.memoText = ""; ATT_UI.memoAsk = ""; mt.value = "";
       toast(r.shown ? ("정리됨: " + r.shown) : "출결 메모를 추가했어요.");
-    });
+      holRender();
+    }).catch(function () { madd.disabled = false; });
   }
   madd.addEventListener("click", doAdd);
   mt.addEventListener("keydown", function (e) { if (e.key === "Enter") doAdd(); });
@@ -906,10 +929,10 @@ function ccLoad(soft) {
       return (o[a.lv] - o[b.lv]) || String(a.name).localeCompare(String(b.name), "ko");
     });
     CC.loaded = true; CC.busy = false; CC.err = "";
-    if (TAB === "ctrl") ccRender();
+    if (TAB === "ctrl") renderActive();
   }).catch(function (e) {
     CC.busy = false; CC.err = (e && e.message) || "컴퓨터 상태를 읽지 못했어요.";
-    if (TAB === "ctrl") ccRender();
+    if (TAB === "ctrl") renderActive();
   });
 }
 function ccSend(nodeName, text, onResult) {
