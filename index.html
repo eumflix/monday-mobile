@@ -42,9 +42,9 @@
   .view { display: none; padding: 12px; }
   .view.on { display: block; }
   .view.chat-v.on { display: flex; flex-direction: column; height: 100%; padding: 0; }
-  nav.bot { flex: none; display: grid; grid-template-columns: repeat(5, 1fr); background: var(--head);
+  nav.bot { flex: none; display: grid; grid-template-columns: repeat(6, 1fr); background: var(--head);
             border-top: 1px solid var(--line); padding: 4px 2px calc(6px + env(safe-area-inset-bottom)); }
-  nav.bot button { border: 0; background: transparent; padding: 6px 2px; display: flex; flex-direction: column; align-items: center; gap: 2px; color: var(--muted); font-size: 11px; font-weight: 600; border-radius: 8px; }
+  nav.bot button { border: 0; background: transparent; padding: 6px 1px; display: flex; flex-direction: column; align-items: center; gap: 2px; color: var(--muted); font-size: 10.5px; font-weight: 600; border-radius: 8px; }
   nav.bot button .ic { font-size: 18px; line-height: 1.1; }
   nav.bot button.on { color: var(--brand); }
   .cc-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--muted); }
@@ -143,6 +143,32 @@
   .wb-mtile.work { background: #ECFDF5; border-color: #86EFAC; color: #14532D; }
   .wb-mdot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #22C55E; margin-right: 3px; vertical-align: middle; }
   .wb-mhi { border-color: var(--accent) !important; box-shadow: 0 0 0 2px rgba(59,130,246,.2); }
+  .hub-sec { display: flex; align-items: center; justify-content: space-between; padding: 7px 6px; margin: 10px 0 4px; font-size: 13px; font-weight: 700; color: var(--muted); border-radius: 6px; cursor: pointer; user-select: none; }
+  .hub-sec:active { background: var(--btn); }
+  .hub-card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 7px; cursor: pointer; }
+  .hub-card:active { background: var(--panel); }
+  .hub-card.child { margin-left: 16px; }
+  .hub-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+  .hub-nm { font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0; }
+  .hub-tog { border: 0; background: none; color: var(--muted); padding: 0 4px; font-size: 13px; }
+  .hub-bd { font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: var(--sug); color: var(--muted); white-space: nowrap; flex: none; }
+  .hub-bd.progress { background: var(--brand); color: var(--brand-fg); }
+  .hub-bd.idea { background: #EDE9FE; color: #6D28D9; }
+  :root[data-theme="black"] .hub-bd.idea { background: #2E224A; color: #C4B5FD; }
+  .hub-bd.hold { background: #FEF3C7; color: #B45309; }
+  :root[data-theme="black"] .hub-bd.hold { background: #3B2F16; color: #FCD34D; }
+  .hub-bd.done { background: #DCFCE7; color: #15803D; }
+  :root[data-theme="black"] .hub-bd.done { background: #1B3325; color: #86EFAC; }
+  .hub-bd.wait { background: var(--warn); color: #fff; }
+  .hub-sum { margin-top: 4px; font-size: 12.5px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .hub-meta { margin-top: 5px; display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: var(--muted); }
+  .hub-add { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-bottom: 10px; }
+  .hub-add .inp { background: var(--card); margin-bottom: 6px; }
+  .hub-box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-top: 10px; }
+  .hub-box.warn { border-color: var(--warn); }
+  .hub-box b { display: block; font-size: 12.5px; margin-bottom: 5px; color: var(--muted); }
+  .hub-box.warn b { color: var(--warn); }
+  .hub-lk { display: inline-block; padding: 4px 10px; border-radius: 999px; background: var(--btn); color: var(--text); text-decoration: none; font-size: 12.5px; font-weight: 600; margin: 0 5px 5px 0; }
 </style>
 </head>
 <body>
@@ -174,6 +200,7 @@
     </div>
   </section>
   <section id="v-hol" class="view"></section>
+  <section id="v-hub" class="view"></section>
   <section id="v-ctrl" class="view"></section>
 </main>
 
@@ -182,6 +209,7 @@
   <button data-v="notes"><span class="ic">📨</span><span>쪽지</span></button>
   <button data-v="chat"><span class="ic">💬</span><span>대화</span></button>
   <button data-v="hol"><span class="ic">⚡</span><span>할러데이</span></button>
+  <button data-v="hub"><span class="ic">🗂️</span><span>넥서스</span></button>
   <button data-v="ctrl"><span class="ic">🖥️</span><span>제어</span></button>
 </nav>
 
@@ -315,7 +343,8 @@ function gdSendCmd(cmd) {
 /* ── 앱 상태 ── */
 var TAB = "cal";
 var ST = { events: [], suggestions: [], todos: [], att: { marks: {}, memos: [], history: [] }, holiday: { tasks: [], target_node: "" },
-           notes: { rows: [], stars: [], months: [] }, chat: { items: [], busy: false, title: "오늘 대화", day: null }, chat_days: [], usage: {}, ts: 0, node: "" };
+           notes: { rows: [], stars: [], months: [] }, chat: { items: [], busy: false, title: "오늘 대화", day: null }, chat_days: [],
+           hub: { ok: false, projects: [], secOrder: null, at: 0, stale: false, error: "" }, usage: {}, ts: 0, node: "" };
 var CAL = { cur: new Date(new Date().getFullYear(), new Date().getMonth(), 1), sel: iso(new Date()) };
 var ATT_UI = { memoDate: iso(new Date()), memoText: "", memoAsk: "" };
 var HOL_ARGS = {};
@@ -400,6 +429,7 @@ function renderActive(force) {
   else if (TAB === "notes") notesRender();
   else if (TAB === "chat") chatRender();
   else if (TAB === "hol") holRender();
+  else if (TAB === "hub") hubRender();
   else if (TAB === "ctrl") ccRender();
 }
 document.addEventListener("focusout", function () {
@@ -1240,10 +1270,377 @@ function ccRender() {
   });
 }
 
+/* ── 5. 넥서스 (인수인계 허브) ── */
+var HUB_STATUS = { progress: "진행 중", idea: "아이디어", none: "미기록", hold: "보류", done: "완료", archive: "보관/폐기" };
+var HUB_DEF_ORDER = ["progress", "idea", "none", "hold", "done", "archive"];
+var LS_HUB_SECFOLD = "monday_mobile_hub_secfold_v1";
+function hubLoadSecFold() {
+  try { var s = JSON.parse(localStorage.getItem(LS_HUB_SECFOLD) || "null"); if (s && typeof s === "object") return s; } catch (e) {}
+  return { archive: true };
+}
+function hubSaveSecFold() { try { localStorage.setItem(LS_HUB_SECFOLD, JSON.stringify(HUB_UI.secFold)); } catch (e) {} }
+var HUB_UI = { q: "", filter: "all", fold: {}, secFold: hubLoadSecFold(), adding: false, addName: "", addSum: "", saving: false };
+
+function hubArr(v) { return Array.isArray(v) ? v : (v ? [v] : []); }
+function hubNormSec(a) {
+  var out = [];
+  (Array.isArray(a) ? a : []).forEach(function (k) { if (HUB_STATUS[k] && out.indexOf(k) < 0) out.push(k); });
+  HUB_DEF_ORDER.forEach(function (k) { if (out.indexOf(k) < 0) out.push(k); });
+  return out;
+}
+function hubArchived(p) {
+  if (p.status === "archive") return true;
+  if (p.status === "hold") {
+    var t = [p.summary || "", hubArr(p.decisions).join(" "), hubArr(p.history).map(function (h) { return (h && h.note) || ""; }).join(" ")].join(" ");
+    if (/폐기/.test(t)) return true;
+  }
+  return false;
+}
+function hubSt(p) { return hubArchived(p) ? "archive" : (HUB_STATUS[p.status] ? p.status : "none"); }
+function hubSec(md, pat) { if (!md) return ""; var m = String(md).match(new RegExp("^##\\s*(?:" + pat + ")[^\\n]*\\n+([\\s\\S]*?)(?=^##\\s+|$)", "m")); return m ? m[1].trim() : ""; }
+function hubBul(block) {
+  var out = []; if (!block) return out;
+  block.split("\n").forEach(function (ln) { var t = ln.trim(); if (!t) return; var m = t.match(/^(?:[-*]|\d+\.)\s+(.*)$/); if (m) out.push(m[1].trim()); else if (out.length) out[out.length - 1] += " " + t; else out.push(t); });
+  return out;
+}
+function hubWait(p) { var a = hubArr(p.waitingOnUser).map(String).filter(Boolean); return a.length ? a : hubBul(hubSec(p.handoff, "선생님 확인 대기")); }
+function hubRules(p) { var a = hubArr(p.rules).map(String).filter(Boolean); return a.length ? a : hubBul(hubSec(p.handoff, "꼭 지킬 것|주의")); }
+function hubResume(p) {
+  if (p.resumePrompt) return String(p.resumePrompt).trim();
+  var sec = hubSec(p.handoff, "새 세션 첫 메시지");
+  if (sec) { var fl = sec.split("\n").map(function (x) { return x.trim(); }).filter(Boolean)[0] || ""; return fl.replace(/^["“']+|["”']+$/g, "").trim(); }
+  return "";
+}
+function hubCmp(a, b) {
+  var ao = typeof a.order === "number", bo = typeof b.order === "number";
+  if (ao && bo) return a.order - b.order; if (ao !== bo) return ao ? -1 : 1;
+  return String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
+}
+function hubDate(s) { var d = new Date(s); return isNaN(d) ? "" : (d.getMonth() + 1) + "/" + d.getDate(); }
+function hubDateTime(s) { var d = new Date(s); return isNaN(d) ? "" : d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes()); }
+
+function hubApplyRes(r) {
+  if (r && r.ok && Array.isArray(r.projects)) {
+    ST.hub = { ok: true, projects: r.projects, secOrder: r.secOrder || (ST.hub && ST.hub.secOrder) || null, at: r.at || Date.now() / 1000, stale: !!r.stale, error: r.error || "" };
+    try { localStorage.setItem(LS_ST, JSON.stringify(ST)); } catch (e) {}
+  }
+}
+function hubRefresh() {
+  toast("넥서스 새로고침 요청을 보냈어요…", 2000);
+  gdSendCmd({ op: "hub_refresh" }).then(function (r) {
+    hubApplyRes(r);
+    hubRender();
+    toast((r && r.ok) ? "넥서스를 새로 읽었어요." : ((r && r.error) || (r && r.msg) || "새로고침 결과를 기다리고 있어요."));
+  });
+}
+function hubAddIdea() {
+  if (HUB_UI.saving) return;
+  var name = String(HUB_UI.addName || "").trim();
+  if (!name) { toast("아이디어 제목을 입력해 주세요."); return; }
+  var summary = String(HUB_UI.addSum || "").trim();
+  HUB_UI.saving = true; hubRender();
+  gdSendCmd({ op: "hub_save", payload: { add: { name: name, summary: summary, status: "idea" } } }).then(function (r) {
+    HUB_UI.saving = false;
+    if (r && r.ok) {
+      hubApplyRes(r);
+      HUB_UI.adding = false; HUB_UI.addName = ""; HUB_UI.addSum = "";
+      HUB_UI.secFold.idea = false; hubSaveSecFold();
+      toast(r.msg || "아이디어를 넥서스에 추가했어요.");
+    } else {
+      toast((r && r.error) || "아이디어를 추가하지 못했어요.", 4500);
+    }
+    hubRender();
+  });
+}
+function hubChangeStatus(p, newSt) {
+  if (!p || !newSt || p.status === newSt || HUB_UI.saving) return;
+  HUB_UI.saving = true;
+  p.status = newSt;
+  toast("상태를 '" + HUB_STATUS[newSt] + "'(으)로 저장하는 중…", 2000);
+  gdSendCmd({ op: "hub_save", payload: { changes: [{ id: p.id, status: newSt }] } }).then(function (r) {
+    HUB_UI.saving = false;
+    if (r && r.ok) {
+      hubApplyRes(r);
+      toast(r.msg || "상태를 변경했어요.");
+    } else {
+      toast((r && r.error) || "상태를 저장하지 못했어요.", 4500);
+    }
+    hubRender();
+  });
+}
+function hubOpenDetail(p, allRows) {
+  var sh = $("sheet"); sh.hidden = false; sh.textContent = "";
+  var h = el("div", "sheet-h");
+  var bk = el("button", "btn", "‹ 목록"); bk.addEventListener("click", function () { sh.hidden = true; });
+  h.appendChild(bk); h.appendChild(el("b", "", p.name || p.id));
+  sh.appendChild(h);
+
+  var b = el("div", "sheet-b");
+  var topRow = el("div", "row"); topRow.style.flexWrap = "wrap"; topRow.style.marginBottom = "8px";
+  var stKey = hubSt(p);
+  var bd = el("span", "hub-bd " + stKey, HUB_STATUS[stKey]);
+  topRow.appendChild(bd);
+  if (p.updatedAt) topRow.appendChild(el("span", "tsub", "갱신 " + hubDateTime(p.updatedAt)));
+  b.appendChild(topRow);
+
+  var srow = el("div", "row"); srow.style.marginBottom = "10px";
+  srow.appendChild(el("span", "tsub", "상태:"));
+  var sel = el("select", "inp"); sel.style.width = "auto"; sel.style.padding = "5px 8px";
+  HUB_DEF_ORDER.forEach(function (k) { var o = el("option", "", HUB_STATUS[k]); o.value = k; sel.appendChild(o); });
+  sel.value = stKey;
+  sel.addEventListener("change", function () {
+    var nv = sel.value;
+    bd.className = "hub-bd " + nv; bd.textContent = HUB_STATUS[nv];
+    hubChangeStatus(p, nv);
+  });
+  srow.appendChild(sel);
+  b.appendChild(srow);
+
+  var par = allRows.filter(function (x) { return x.id === p.parent; })[0];
+  var kids = allRows.filter(function (x) { return x.parent === p.id; });
+  if (par || kids.length) {
+    var rel = el("div", "row"); rel.style.flexWrap = "wrap"; rel.style.marginBottom = "8px";
+    if (par) {
+      var pb = el("button", "btn", "↑ " + (par.name || par.id)); pb.style.fontSize = "12px"; pb.style.padding = "4px 8px";
+      pb.addEventListener("click", function () { hubOpenDetail(par, allRows); });
+      rel.appendChild(pb);
+    }
+    kids.forEach(function (k) {
+      var kb = el("button", "btn", "↳ " + (k.name || k.id)); kb.style.fontSize = "12px"; kb.style.padding = "4px 8px";
+      kb.addEventListener("click", function () { hubOpenDetail(k, allRows); });
+      rel.appendChild(kb);
+    });
+    b.appendChild(rel);
+  }
+
+  var links = hubArr(p.links).filter(function (l) { return l && typeof l.url === "string" && l.url.indexOf("https://") === 0; });
+  if (links.length) {
+    var lbox = el("div"); lbox.style.marginBottom = "8px";
+    links.forEach(function (l) {
+      var a = el("a", "hub-lk", "↗ " + (l.label || "열기"));
+      a.href = l.url; a.target = "_blank"; a.rel = "noopener noreferrer";
+      lbox.appendChild(a);
+    });
+    b.appendChild(lbox);
+  }
+
+  if (p.summary) {
+    var sm = el("div", "body-pre", String(p.summary)); sm.style.marginBottom = "6px";
+    b.appendChild(sm);
+  }
+
+  var rs = hubResume(p);
+  if (rs) {
+    var rb = el("div", "hub-box");
+    rb.appendChild(el("b", "", "이어서 시작"));
+    var rp = el("div", "body-pre", rs); rp.style.fontSize = "13px";
+    rb.appendChild(rp);
+    var cp = el("button", "btn", "지시문 복사"); cp.style.marginTop = "8px"; cp.style.fontSize = "12.5px";
+    cp.addEventListener("click", function () {
+      try { navigator.clipboard.writeText(rs).then(function () { toast("지시문을 복사했어요."); }, function () { toast("복사하지 못했어요."); }); }
+      catch (e) { toast("복사하지 못했어요."); }
+    });
+    rb.appendChild(cp);
+    b.appendChild(rb);
+  }
+
+  function addListBox(title, items, warn) {
+    if (!items.length) return;
+    var bx = el("div", "hub-box" + (warn ? " warn" : ""));
+    bx.appendChild(el("b", "", title + " (" + items.length + ")"));
+    var ul = el("ul", "sum-ul");
+    items.forEach(function (x) { ul.appendChild(el("li", "", String(x))); });
+    bx.appendChild(ul); b.appendChild(bx);
+  }
+  addListBox("선생님 확인 대기", hubWait(p), true);
+  addListBox("꼭 지킬 것", hubRules(p), false);
+  addListBox("다음 할 일", hubArr(p.nextSteps), false);
+
+  if (p.handoff) {
+    var hb = el("div", "hub-box");
+    hb.appendChild(el("b", "", "최신 인수인계 전문"));
+    var hp = el("div", "body-pre", String(p.handoff)); hp.style.fontSize = "13px";
+    hb.appendChild(hp);
+    b.appendChild(hb);
+  }
+
+  var hist = hubArr(p.history).slice(-5).reverse();
+  if (hist.length) {
+    var hs = el("div", "hub-box");
+    hs.appendChild(el("b", "", "최근 기록"));
+    hist.forEach(function (x) {
+      var r = el("div", "tsub", (x.at ? hubDate(x.at) + " · " : "") + String(x.note || ""));
+      r.style.marginBottom = "4px";
+      hs.appendChild(r);
+    });
+    b.appendChild(hs);
+  }
+
+  sh.appendChild(b);
+}
+function hubRender() {
+  var box = $("v-hub");
+  var curInp = box.querySelector("input[data-hub-q]");
+  if (curInp && document.activeElement === curInp && box._renderList) {
+    box._renderList();
+    return;
+  }
+  box.textContent = "";
+  var bn = makeSyncBanner(); if (bn) box.appendChild(bn);
+
+  var hub = ST.hub || {};
+  var allRows = Array.isArray(hub.projects) ? hub.projects : [];
+  allRows.forEach(function (p) { if (HUB_UI.fold[p.id] === undefined) HUB_UI.fold[p.id] = !!p.collapsed; });
+
+  var hrow = el("div", "sec-h");
+  hrow.appendChild(el("b", "", "넥서스 · 인수인계 허브"));
+  hrow.appendChild(el("span", "grow"));
+  var ab = el("button", "btn" + (HUB_UI.adding ? "" : " primary"), HUB_UI.adding ? "닫기" : "+ 아이디어");
+  ab.style.padding = "5px 10px"; ab.style.fontSize = "12.5px";
+  ab.disabled = HUB_UI.saving;
+  ab.addEventListener("click", function () { HUB_UI.adding = !HUB_UI.adding; hubRender(); });
+  hrow.appendChild(ab);
+  box.appendChild(hrow);
+
+  var stamp = hub.error
+    ? ("오류: " + hub.error)
+    : (hub.at ? ("기준 " + hubDateTime(hub.at * 1000) + " · 카테고리 눌러 접기/펼치기") : "PC 먼데이(v170 이상) 동기화 대기 중");
+  var stEl = el("div", "tsub", stamp); stEl.style.marginBottom = "8px";
+  box.appendChild(stEl);
+
+  if (HUB_UI.adding) {
+    var addBox = el("div", "hub-add");
+    var ni = el("input", "inp"); ni.type = "text"; ni.placeholder = "아이디어 제목"; ni.value = HUB_UI.addName;
+    ni.addEventListener("input", function () { HUB_UI.addName = ni.value; });
+    ni.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); hubAddIdea(); } });
+    var si = el("input", "inp"); si.type = "text"; si.placeholder = "한 줄 메모 (선택)"; si.value = HUB_UI.addSum;
+    si.addEventListener("input", function () { HUB_UI.addSum = si.value; });
+    si.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); hubAddIdea(); } });
+    var ar = el("div", "row"); ar.style.justifyContent = "flex-end";
+    var okb = el("button", "btn primary", HUB_UI.saving ? "저장 중…" : "추가"); okb.disabled = HUB_UI.saving;
+    okb.addEventListener("click", hubAddIdea);
+    var ccb = el("button", "btn", "취소"); ccb.disabled = HUB_UI.saving;
+    ccb.addEventListener("click", function () { HUB_UI.adding = false; HUB_UI.addName = ""; HUB_UI.addSum = ""; hubRender(); });
+    ar.appendChild(okb); ar.appendChild(ccb);
+    addBox.appendChild(ni); addBox.appendChild(si); addBox.appendChild(ar);
+    box.appendChild(addBox);
+  }
+
+  if (!allRows.length) {
+    var emptyCard = el("div", "card");
+    emptyCard.appendChild(el("div", "none", "표시할 넥서스 항목이 아직 없어요. PC 먼데이를 v170 이상으로 업데이트(`/최신`)한 뒤 새로고침해 주세요."));
+    var rb = el("button", "btn primary", "↻ 넥서스 다시 불러오기"); rb.style.width = "100%";
+    rb.addEventListener("click", hubRefresh);
+    emptyCard.appendChild(rb);
+    box.appendChild(emptyCard);
+    return;
+  }
+
+  var counts = { all: allRows.length, progress: 0, idea: 0, waiting: 0, hold: 0, done: 0, archive: 0, none: 0 };
+  allRows.forEach(function (p) { counts[hubSt(p)]++; if (hubWait(p).length) counts.waiting++; });
+  var fLabels = { all: "전체", progress: "진행 중", idea: "아이디어", waiting: "확인 대기", hold: "보류", done: "완료", archive: "보관/폐기" };
+  var chips = el("div", "chips");
+  ["all", "progress", "idea", "waiting", "hold", "done", "archive"].forEach(function (fk) {
+    if ((fk === "waiting" || fk === "archive") && !counts[fk]) return;
+    var cb = el("button", "btn" + (HUB_UI.filter === fk ? " on" : ""), fLabels[fk] + " " + counts[fk]);
+    cb.addEventListener("click", function () { HUB_UI.filter = fk; hubRender(); });
+    chips.appendChild(cb);
+  });
+  box.appendChild(chips);
+
+  var inp = el("input", "inp"); inp.type = "search"; inp.placeholder = "프로젝트·아이디어 검색"; inp.value = HUB_UI.q;
+  inp.setAttribute("data-hub-q", "1"); inp.style.marginBottom = "8px";
+  box.appendChild(inp);
+
+  var listBox = el("div");
+  box.appendChild(listBox);
+
+  function renderList() {
+    listBox.textContent = "";
+    var q = HUB_UI.q.trim().toLowerCase();
+    var rows = allRows.filter(function (p) {
+      if (HUB_UI.filter === "waiting") { if (!hubWait(p).length) return false; }
+      else if (HUB_UI.filter !== "all" && hubSt(p) !== HUB_UI.filter) return false;
+      if (!q) return true;
+      var hay = ((p.name || "") + " " + (p.summary || "") + " " + p.id + " " + hubArr(p.aliases).join(" ")).toLowerCase();
+      return hay.indexOf(q) >= 0;
+    }).sort(hubCmp);
+
+    if (!rows.length) {
+      listBox.appendChild(el("div", "none", "표시할 프로젝트가 없어요."));
+      return;
+    }
+
+    var ids = {}; rows.forEach(function (p) { ids[p.id] = 1; });
+    var groups = {}; HUB_DEF_ORDER.forEach(function (k) { groups[k] = []; });
+    rows.forEach(function (p) {
+      if (p.parent && ids[p.parent]) return;
+      groups[hubSt(p)].push(p);
+      if (!(HUB_UI.fold[p.id] && !q && HUB_UI.filter !== "waiting")) {
+        rows.forEach(function (c) { if (c.parent === p.id) groups[hubSt(p)].push(c); });
+      }
+    });
+
+    var secOrder = hubNormSec(hub.secOrder);
+    var canFold = (HUB_UI.filter === "all" && !q);
+    secOrder.forEach(function (k) {
+      if (!groups[k].length) return;
+      var folded = canFold && !!HUB_UI.secFold[k];
+      var sh = el("div", "hub-sec");
+      sh.appendChild(el("span", "", (canFold ? (folded ? "▸ " : "▾ ") : "") + HUB_STATUS[k]));
+      sh.appendChild(el("span", "", "(" + groups[k].length + ")"));
+      if (canFold) {
+        sh.addEventListener("click", function () { HUB_UI.secFold[k] = !HUB_UI.secFold[k]; hubSaveSecFold(); renderList(); });
+      }
+      listBox.appendChild(sh);
+
+      if (!folded) {
+        groups[k].forEach(function (p) {
+          var isChild = !!(p.parent && ids[p.parent]);
+          var kidsCnt = rows.filter(function (c) { return c.parent === p.id; }).length;
+          var pFold = !!(HUB_UI.fold[p.id] && !q && HUB_UI.filter !== "waiting");
+          var card = el("div", "hub-card" + (isChild ? " child" : ""));
+          var top = el("div", "hub-top");
+          var nm = el("div", "hub-nm");
+          if (kidsCnt > 0 && !q && HUB_UI.filter !== "waiting") {
+            var tog = el("button", "hub-tog", pFold ? "▸" : "▾");
+            tog.addEventListener("click", function (e) { e.stopPropagation(); HUB_UI.fold[p.id] = !HUB_UI.fold[p.id]; renderList(); });
+            nm.appendChild(tog);
+          }
+          nm.appendChild(el("span", "", (isChild ? "└ " : "") + (p.name || p.id)));
+          if (pFold && kidsCnt > 0) nm.appendChild(el("span", "tsub", "· 하위 " + kidsCnt));
+          top.appendChild(nm);
+
+          var bds = el("div", "row"); bds.style.gap = "4px"; bds.style.flex = "none";
+          var wc = hubWait(p).length;
+          if (wc) bds.appendChild(el("span", "hub-bd wait", "확인 " + wc));
+          var sk = hubSt(p);
+          bds.appendChild(el("span", "hub-bd " + sk, HUB_STATUS[sk]));
+          top.appendChild(bds);
+          card.appendChild(top);
+
+          if (p.summary) card.appendChild(el("div", "hub-sum", String(p.summary)));
+          var meta = el("div", "hub-meta");
+          meta.appendChild(el("span", "", p.updatedAt ? ("갱신 " + hubDate(p.updatedAt)) : "기록 없음"));
+          var nxCnt = hubArr(p.nextSteps).length;
+          if (nxCnt) meta.appendChild(el("span", "", "할 일 " + nxCnt));
+          card.appendChild(meta);
+
+          card.addEventListener("click", function () { hubOpenDetail(p, allRows); });
+          listBox.appendChild(card);
+        });
+      }
+    });
+  }
+  box._renderList = renderList;
+  inp.addEventListener("input", function () { HUB_UI.q = inp.value; renderList(); });
+  renderList();
+}
+
 /* ── 탭·인증·주기 동기화 ── */
 function setTab(v) {
   TAB = v;
-  ["cal", "notes", "chat", "hol", "ctrl"].forEach(function (k) { $("v-" + k).classList.toggle("on", k === v); });
+  ["cal", "notes", "chat", "hol", "hub", "ctrl"].forEach(function (k) { $("v-" + k).classList.toggle("on", k === v); });
   Array.prototype.forEach.call($("bot-nav").querySelectorAll("button"), function (b) { b.classList.toggle("on", b.getAttribute("data-v") === v); });
   if (v === "ctrl" && !CC.loaded) ccLoad(false);
   renderActive();
@@ -1253,8 +1650,9 @@ $("bot-nav").addEventListener("click", function (e) {
   if (b && b.getAttribute("data-v")) setTab(b.getAttribute("data-v"));
 });
 $("ref-btn").addEventListener("click", function () {
-  if (TAB === "ctrl") ccLoad(false); else syncState(true);
-  toast("새로고침했어요.", 1500);
+  if (TAB === "ctrl") ccLoad(false);
+  else if (TAB === "hub") hubRefresh();
+  else { syncState(true); toast("새로고침했어요.", 1500); }
 });
 
 function onConnected() {
