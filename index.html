@@ -942,12 +942,30 @@ function wbGetLayout(wb, isSample, absRows) {
   (absRows || []).forEach(function (r) { if (r.name && !seen[r.name]) { seen[r.name] = true; lay.zones[0].members.push(r.name); } });
   return lay;
 }
+function wbIsEnded(periodStr, boardDate) {
+  var p = String(periodStr || "").trim();
+  if (!p) return false;
+  var now = new Date();
+  var todayStr = iso(now);
+  if (boardDate && boardDate !== todayStr) return false;
+  var nowMin = now.getHours() * 60 + now.getMinutes();
+  var mFull = p.match(/~\s*(\d{4}-\d{2}-\d{2})\s+(\d{1,2}):(\d{2})/);
+  if (mFull) {
+    if (mFull[1] < todayStr) return true;
+    if (mFull[1] > todayStr) return false;
+    return nowMin >= (parseInt(mFull[2], 10) * 60 + parseInt(mFull[3], 10));
+  }
+  var mTime = p.match(/~\s*(\d{1,2}):(\d{2})/);
+  if (mTime) return nowMin >= (parseInt(mTime[1], 10) * 60 + parseInt(mTime[2], 10));
+  return false;
+}
 function openWorkBoardSheet(filterKind, focusName) {
   var sh = $("sheet"); sh.hidden = false; sh.textContent = "";
   var wb = (ST.holiday && ST.holiday.work_board) || {}, isSample = !wb.ts;
-  var absRows = isSample ? WB_SAMPLE : (wb.rows || []);
+  var rawRows = isSample ? WB_SAMPLE : (wb.rows || []);
   var dt = wb.date || iso(new Date());
-  var lay = wbGetLayout(wb, isSample, absRows);
+  var absRows = isSample ? rawRows : rawRows.filter(function (r) { return !wbIsEnded(r.period, dt); });
+  var lay = wbGetLayout(wb, isSample, rawRows);
   var absByName = {};
   absRows.forEach(function (r) { if (!r.name) return; if (!absByName[r.name]) absByName[r.name] = []; absByName[r.name].push(r); });
   var allPeople = [], totalMembers = 0;
