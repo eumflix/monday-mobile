@@ -140,8 +140,8 @@
   .wb-mgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 6px; }
   @media (min-width: 640px) { .wb-mgrid { grid-template-columns: repeat(7, minmax(0, 1fr)); } }
   .wb-mtile { border: 1px solid var(--line); background: var(--bg); border-radius: 8px; padding: 7px 4px; text-align: center; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 3px; }
-  .wb-mtile.work { background: #ECFDF5; border-color: #86EFAC; color: #14532D; }
-  .wb-mdot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #22C55E; margin-right: 3px; vertical-align: middle; }
+  .wb-mtile.work { background: #F0F9FF; border-color: #7DD3FC; color: #0369A1; }
+  .wb-mdot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #38BDF8; margin-right: 3px; vertical-align: middle; }
   .wb-mhi { border-color: var(--accent) !important; box-shadow: 0 0 0 2px rgba(59,130,246,.2); }
   .hub-sec { display: flex; align-items: center; justify-content: space-between; padding: 7px 6px; margin: 10px 0 4px; font-size: 13px; font-weight: 700; color: var(--muted); border-radius: 6px; cursor: pointer; user-select: none; }
   .hub-sec:active { background: var(--btn); }
@@ -956,7 +956,7 @@ function openWorkBoardSheet(filterKind, focusName) {
     z.members.forEach(function (nm) {
       var recs = absByName[nm];
       if (recs && recs.length) recs.forEach(function (rc) { allPeople.push({ name: nm, zone: z.name, kind: rc.kind || "(기타)", period: rc.period || "", dest: rc.dest || "", status: rc.status || "", work: false }); });
-      else allPeople.push({ name: nm, zone: z.name, kind: "근무중", period: "정상 근무", dest: "", status: "근무중", work: true });
+      else allPeople.push({ name: nm, zone: z.name, kind: "정상근무", period: "정상 근무", dest: "", status: "정상근무", work: true });
     });
   });
 
@@ -977,13 +977,13 @@ function openWorkBoardSheet(filterKind, focusName) {
   }
   var cntMap = {}, order = [];
   allPeople.forEach(function (p) { var k = p.kind || "(기타)"; if (!cntMap[k]) { cntMap[k] = 0; order.push(k); } cntMap[k]++; });
-  order.sort(function (a, c) { if (a === "근무중") return -1; if (c === "근무중") return 1; return cntMap[c] - cntMap[a]; });
+  order.sort(function (a, c) { if (a === "정상근무") return -1; if (c === "정상근무") return 1; return cntMap[c] - cntMap[a]; });
   var chips = el("div", "chips");
   var bAll = el("button", "btn" + (!filterKind ? " on" : ""), "전체 " + totalMembers);
   bAll.addEventListener("click", function () { openWorkBoardSheet("", ""); });
   chips.appendChild(bAll);
   order.forEach(function (k) {
-    var cb = el("button", "btn" + (filterKind === k ? " on" : ""), (k === "근무중" ? "● " : "") + k + " " + cntMap[k]);
+    var cb = el("button", "btn" + (filterKind === k ? " on" : ""), (k === "정상근무" ? "● " : "") + k + " " + cntMap[k]);
     cb.addEventListener("click", function () { openWorkBoardSheet(filterKind === k ? "" : k, ""); });
     chips.appendChild(cb);
   });
@@ -994,11 +994,11 @@ function openWorkBoardSheet(filterKind, focusName) {
       var zb = el("div", "wb-mzone"), zh = el("div", "wb-mzh");
       zh.appendChild(el("b", "", z.name));
       var wc = z.members.filter(function (nm) { return !absByName[nm]; }).length;
-      zh.appendChild(el("span", "tsub", z.members.length + "명 · 근무중 " + wc));
+      zh.appendChild(el("span", "tsub", z.members.length + "명 · 정상근무 " + wc));
       zb.appendChild(zh);
       var g = el("div", "wb-mgrid");
       z.members.forEach(function (nm) {
-        var recs = absByName[nm], isWork = !recs || !recs.length, kind = isWork ? "근무중" : (recs[0].kind || "(기타)");
+        var recs = absByName[nm], isWork = !recs || !recs.length, kind = isWork ? "정상근무" : (recs[0].kind || "(기타)");
         var tile = el("div", "wb-mtile" + (isWork ? " work" : ""));
         var t1 = el("b", ""); t1.style.fontSize = "13px";
         if (isWork) t1.appendChild(el("span", "wb-mdot"));
