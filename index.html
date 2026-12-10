@@ -942,29 +942,37 @@ function wbGetLayout(wb, isSample, absRows) {
   (absRows || []).forEach(function (r) { if (r.name && !seen[r.name]) { seen[r.name] = true; lay.zones[0].members.push(r.name); } });
   return lay;
 }
-function wbIsEnded(periodStr, boardDate) {
+function wbIsActiveNow(periodStr, boardDate) {
   var p = String(periodStr || "").trim();
-  if (!p) return false;
+  if (!p) return true;
   var now = new Date();
   var todayStr = iso(now);
-  if (boardDate && boardDate !== todayStr) return false;
+  if (boardDate && boardDate !== todayStr) return true;
   var nowMin = now.getHours() * 60 + now.getMinutes();
-  var mFull = p.match(/~\s*(\d{4}-\d{2}-\d{2})\s+(\d{1,2}):(\d{2})/);
+  var mFull = p.match(/(\d{4}-\d{2}-\d{2})\s+(\d{1,2}):(\d{2})\s*~\s*(\d{4}-\d{2}-\d{2})\s+(\d{1,2}):(\d{2})/);
   if (mFull) {
-    if (mFull[1] < todayStr) return true;
-    if (mFull[1] > todayStr) return false;
-    return nowMin >= (parseInt(mFull[2], 10) * 60 + parseInt(mFull[3], 10));
+    var sMin = parseInt(mFull[2], 10) * 60 + parseInt(mFull[3], 10);
+    var eMin = parseInt(mFull[5], 10) * 60 + parseInt(mFull[6], 10);
+    var started = (todayStr > mFull[1]) || (todayStr === mFull[1] && nowMin >= sMin);
+    var notEnded = (todayStr < mFull[4]) || (todayStr === mFull[4] && nowMin < eMin);
+    return started && notEnded;
   }
-  var mTime = p.match(/~\s*(\d{1,2}):(\d{2})/);
-  if (mTime) return nowMin >= (parseInt(mTime[1], 10) * 60 + parseInt(mTime[2], 10));
-  return false;
+  var mPair = p.match(/(\d{1,2}):(\d{2})\s*~\s*(\d{1,2}):(\d{2})/);
+  if (mPair) {
+    var sM = parseInt(mPair[1], 10) * 60 + parseInt(mPair[2], 10);
+    var eM = parseInt(mPair[3], 10) * 60 + parseInt(mPair[4], 10);
+    return nowMin >= sM && nowMin < eM;
+  }
+  var mEnd = p.match(/~\s*(\d{1,2}):(\d{2})/);
+  if (mEnd) return nowMin < (parseInt(mEnd[1], 10) * 60 + parseInt(mEnd[2], 10));
+  return true;
 }
 function openWorkBoardSheet(filterKind, focusName) {
   var sh = $("sheet"); sh.hidden = false; sh.textContent = "";
   var wb = (ST.holiday && ST.holiday.work_board) || {}, isSample = !wb.ts;
   var rawRows = isSample ? WB_SAMPLE : (wb.rows || []);
   var dt = wb.date || iso(new Date());
-  var absRows = isSample ? rawRows : rawRows.filter(function (r) { return !wbIsEnded(r.period, dt); });
+  var absRows = isSample ? rawRows : rawRows.filter(function (r) { return wbIsActiveNow(r.period, dt); });
   var lay = wbGetLayout(wb, isSample, rawRows);
   var absByName = {};
   absRows.forEach(function (r) { if (!r.name) return; if (!absByName[r.name]) absByName[r.name] = []; absByName[r.name].push(r); });
