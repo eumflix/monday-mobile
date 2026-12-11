@@ -370,9 +370,13 @@ function applyState(d) {
   try { localStorage.setItem(LS_ST, JSON.stringify(d)); } catch (e) {}
   NOTE_UI.stars = {}; ((ST.notes && ST.notes.stars) || []).forEach(function (t) { NOTE_UI.stars[t] = 1; });
   var u = $("usage-pill"), us = ST.usage || {};
-  if (us.pct !== null && us.pct !== undefined) {
-    u.textContent = "한도 " + us.pct + "%";
-    u.className = "pill" + (us.level ? (" " + us.level) : "");
+  var hasC = us.pct !== null && us.pct !== undefined;
+  var hasG = us.g_pct !== null && us.g_pct !== undefined;
+  if (hasC || hasG) {
+    u.textContent = (hasC && hasG) ? ("C " + us.pct + "% · G " + us.g_pct + "%")
+                  : hasC ? ("C " + us.pct + "%") : ("G " + us.g_pct + "%");
+    u.title = (hasC ? ("Claude " + us.pct + "%") : "") + (hasG ? ((hasC ? "\n" : "") + (us.g_detail || ("Gemini " + us.g_pct + "%"))) : "");
+    u.className = "pill" + ((us.level || us.g_level) ? (" " + (us.level || us.g_level)) : "");
     u.hidden = false;
   }
   var sp = $("sync-pill");
