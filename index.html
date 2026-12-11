@@ -301,11 +301,34 @@ function gdInitFolders() {
     return Promise.all([gdEnsureFolder("mobile_inbox", GD.rootId), gdEnsureFolder("mobile_results", GD.rootId)]);
   }).then(function (ids) { GD.inboxId = ids[0]; GD.resultsId = ids[1]; });
 }
+function gdReadGeminiFallback() {
+  return gdFind("name='gemini_usage.json' and '" + GD.rootId + "' in parents").then(function (fs) {
+    if (!fs.length) return null;
+    return gdDownloadJson(fs[0].id).catch(function () { return null; });
+  }).catch(function () { return null; });
+}
 function gdReadState() {
   return gdFind("name='mobile_state.json' and '" + GD.rootId + "' in parents").then(function (fs) {
     if (!fs.length) throw new Error("구글 드라이브는 연결됐어요! PC 먼데이가 아직 구버전(v138 미만)이라 동기화 파일(mobile_state.json)이 없어요. PC에서 '/최신'을 실행하거나 제어 탭에서 PC에 '/최신'을 보내 주세요.");
     GD.stateId = fs[0].id;
     return gdDownloadJson(GD.stateId);
+  }).then(function (st) {
+    if (!st || typeof st !== "object") return st;
+    var us = st.usage || {};
+    if (us.g_pct !== null && us.g_pct !== undefined) return st;
+    return gdReadGeminiFallback().then(function (gd) {
+      if (gd && gd.pct !== null && gd.pct !== undefined) {
+        var gp = Math.max(0, Math.min(100, Math.round(Number(gd.pct))));
+        if (!isNaN(gp)) {
+          st.usage = us;
+          us.g_pct = gp;
+          us.g_level = gp >= 80 ? "green" : (gp >= 20 ? "orange" : "red");
+          us.g_detail = gd.detail || "";
+          us.g_state = "ok";
+        }
+      }
+      return st;
+    });
   });
 }
 function gdReadAttFallback() {
@@ -361,6 +384,20 @@ function setTheme(t) {
 $("theme-btn").addEventListener("click", function () {
   setTheme(document.documentElement.getAttribute("data-theme") === "black" ? "white" : "black");
 });
+function pickWorstLevel(a, b) {
+  var rk = { red: 3, orange: 2, green: 1 };
+  return (rk[b] || 0) > (rk[a] || 0) ? b : (a || b || "");
+}
+$("usage-pill").addEventListener("click", function () {
+  var us = (ST && ST.usage) || {};
+  var hasC = us.pct !== null && us.pct !== undefined;
+  var hasG = us.g_pct !== null && us.g_pct !== undefined;
+  var cMsg = "Claude " + (hasC ? (us.pct + "%") : "--%");
+  var gMsg = hasG
+    ? ("Gemini " + us.g_pct + "%" + (us.g_detail ? (" · " + String(us.g_detail).split("\n")[0]) : ""))
+    : ("Gemini 미수신 (" + (us.g_detail || "제어 탭에서 켜진 PC에 '/최신'을 보내거나 PC 구글 로그인을 확인해 주세요") + ")");
+  toast(cMsg + " / " + gMsg, 4200);
+});
 
 var SYNC_OK = false, SYNC_ERR = "";
 function applyState(d) {
@@ -372,13 +409,14 @@ function applyState(d) {
   var u = $("usage-pill"), us = ST.usage || {};
   var hasC = us.pct !== null && us.pct !== undefined;
   var hasG = us.g_pct !== null && us.g_pct !== undefined;
-  if (hasC || hasG) {
-    u.textContent = (hasC && hasG) ? ("C " + us.pct + "% · G " + us.g_pct + "%")
-                  : hasC ? ("C " + us.pct + "%") : ("G " + us.g_pct + "%");
-    u.title = (hasC ? ("Claude " + us.pct + "%") : "") + (hasG ? ((hasC ? "\n" : "") + (us.g_detail || ("Gemini " + us.g_pct + "%"))) : "");
-    u.className = "pill" + ((us.level || us.g_level) ? (" " + (us.level || us.g_level)) : "");
-    u.hidden = false;
-  }
+  var cTxt = hasC ? (us.pct + "%") : "--%";
+  var gTxt = hasG ? (us.g_pct + "%") : "--%";
+  u.textContent = "C " + cTxt + " · G " + gTxt;
+  u.title = "Claude " + cTxt + "\n" + (hasG ? (us.g_detail || ("Gemini " + gTxt)) : ("Gemini 미수신: " + (us.g_detail || "PC 업데이트(/최신) 또는 구글 로그인 대기")));
+  var lv = pickWorstLevel(us.level, us.g_level);
+  u.className = "pill" + (lv ? (" " + lv) : "");
+  u.style.cursor = "pointer";
+  u.hidden = false;
   var sp = $("sync-pill");
   if (ST.ts) {
     var dt = new Date(ST.ts * 1000);
@@ -1262,10 +1300,16 @@ function ccRender() {
   hr.appendChild(el("span", "pill", "온라인 " + live.length + " / " + CC.nodes.length));
   top.appendChild(hr);
   var act = el("div", "cc-act");
-  var uAll = el("button", "btn primary", "전체 업데이트");
+  var uAll = el("button", "btn primary", "전체 /최신");
   uAll.disabled = !live.length;
   uAll.addEventListener("click", function () {
-    if (!confirm("온라인 PC " + live.length + "대를 모두 업데이트할까요?")) return;
+    if (!confirm("온라인 PC " + live.length + "대를 모두 GitHub 최신 버전으로 업데이트할까요?")) return;
+    live.forEach(function (n) { ccSend(n.name, "/최신"); });
+  });
+  var uDrv = el("button", "btn", "드라이브 업데이트");
+  uDrv.disabled = !live.length;
+  uDrv.addEventListener("click", function () {
+    if (!confirm("온라인 PC " + live.length + "대에 드라이브 업데이트를 적용할까요?")) return;
     live.forEach(function (n) { ccSend(n.name, "[업데이트]"); });
   });
   var dr = el("button", "btn", "일일보고 작성");
@@ -1276,13 +1320,14 @@ function ccRender() {
   });
   var rf = el("button", "btn", CC.busy ? "…" : "↻ 상태 갱신");
   rf.addEventListener("click", function () { ccLoad(false); });
-  act.appendChild(uAll); act.appendChild(dr); act.appendChild(rf);
+  act.appendChild(uAll); act.appendChild(uDrv); act.appendChild(dr); act.appendChild(rf);
   top.appendChild(act); box.appendChild(top);
 
   if (CC.err) { box.appendChild(el("div", "none", CC.err)); return; }
   if (!CC.loaded) { box.appendChild(el("div", "none", "컴퓨터 상태를 불러오는 중…")); return; }
   if (!CC.nodes.length) { box.appendChild(el("div", "none", "등록된 컴퓨터가 없어요.")); return; }
 
+  var gMap = { ready: "연결됨", login: "로그인 필요", installing: "설치 중", missing: "미설치", failed: "오류" };
   CC.nodes.forEach(function (n) {
     var c = el("div", "card");
     var r1 = el("div", "row");
@@ -1295,6 +1340,7 @@ function ccRender() {
 
     var meta = [];
     if (n.msgr) meta.push("쪽지: " + n.msgr);
+    if (n.gemini) meta.push("Gemini: " + (gMap[n.gemini] || n.gemini) + ((n.g_pct !== null && n.g_pct !== undefined) ? (" (" + n.g_pct + "%)") : ""));
     if (n.tokens && n.tokens.today) {
       var tot = 0; Object.keys(n.tokens.today).forEach(function (k) { tot += Number((n.tokens.today[k] && n.tokens.today[k].tok) || 0); });
       meta.push("오늘 토큰 " + ccFmtTok(tot));
