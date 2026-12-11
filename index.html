@@ -142,6 +142,9 @@
   .wb-mtile { border: 1px solid var(--line); background: var(--bg); border-radius: 8px; padding: 7px 4px; text-align: center; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 3px; }
   .wb-mtile.work { background: #F0F9FF; border-color: #7DD3FC; color: #0369A1; }
   .wb-mdot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #38BDF8; margin-right: 3px; vertical-align: middle; }
+  .wb-mtile .pill { max-width: 100%; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; line-height: 1.25; font-size: 11px; padding: 1px 5px; }
+  .wb-plan { border: 1px dashed #D97706 !important; background: #FEF3C7 !important; color: #B45309 !important; }
+  :root[data-theme="black"] .wb-plan { border-color: #FCD34D !important; background: #382A14 !important; color: #FCD34D !important; }
   .wb-mhi { border-color: var(--accent) !important; box-shadow: 0 0 0 2px rgba(59,130,246,.2); }
   .hub-sec { display: flex; align-items: center; justify-content: space-between; padding: 7px 6px; margin: 10px 0 4px; font-size: 13px; font-weight: 700; color: var(--muted); border-radius: 6px; cursor: pointer; user-select: none; }
   .hub-sec:active { background: var(--btn); }
@@ -942,49 +945,86 @@ function wbGetLayout(wb, isSample, absRows) {
   (absRows || []).forEach(function (r) { if (r.name && !seen[r.name]) { seen[r.name] = true; lay.zones[0].members.push(r.name); } });
   return lay;
 }
-function wbIsActiveNow(periodStr, boardDate) {
+function wbEvalPeriod(periodStr, boardDate, isSample) {
   var p = String(periodStr || "").trim();
-  if (!p) return true;
+  if (!p) return { state: "active", startMin: 0, sH: null, sM: null };
   var now = new Date();
   var todayStr = iso(now);
-  if (boardDate && boardDate !== todayStr) return true;
+  if (!isSample && boardDate && boardDate !== todayStr) return { state: "active", startMin: 0, sH: null, sM: null };
   var nowMin = now.getHours() * 60 + now.getMinutes();
+  if (isSample && (nowMin < 480 || nowMin >= 990)) nowMin = 630;
   var mFull = p.match(/(\d{4}-\d{2}-\d{2})\s+(\d{1,2}):(\d{2})\s*~\s*(\d{4}-\d{2}-\d{2})\s+(\d{1,2}):(\d{2})/);
   if (mFull) {
-    var sMin = parseInt(mFull[2], 10) * 60 + parseInt(mFull[3], 10);
-    var eMin = parseInt(mFull[5], 10) * 60 + parseInt(mFull[6], 10);
-    var started = (todayStr > mFull[1]) || (todayStr === mFull[1] && nowMin >= sMin);
-    var notEnded = (todayStr < mFull[4]) || (todayStr === mFull[4] && nowMin < eMin);
-    return started && notEnded;
+    var sH = parseInt(mFull[2], 10), sM = parseInt(mFull[3], 10), sMin = sH * 60 + sM;
+    var eH = parseInt(mFull[5], 10), eM = parseInt(mFull[6], 10), eMin = eH * 60 + eM;
+    var refDay = isSample ? mFull[1] : todayStr;
+    if (mFull[4] < refDay || (mFull[4] === refDay && nowMin >= eMin)) return { state: "ended", startMin: sMin, sH: sH, sM: sM };
+    if (mFull[1] === refDay && nowMin < sMin) return { state: "upcoming", startMin: sMin, sH: sH, sM: sM };
+    if (mFull[1] > refDay) return { state: "ended", startMin: sMin, sH: sH, sM: sM };
+    return { state: "active", startMin: sMin, sH: sH, sM: sM };
   }
   var mPair = p.match(/(\d{1,2}):(\d{2})\s*~\s*(\d{1,2}):(\d{2})/);
   if (mPair) {
-    var sM = parseInt(mPair[1], 10) * 60 + parseInt(mPair[2], 10);
-    var eM = parseInt(mPair[3], 10) * 60 + parseInt(mPair[4], 10);
-    return nowMin >= sM && nowMin < eM;
+    var sH2 = parseInt(mPair[1], 10), sM2 = parseInt(mPair[2], 10), sMin2 = sH2 * 60 + sM2;
+    var eH2 = parseInt(mPair[3], 10), eM2 = parseInt(mPair[4], 10), eMin2 = eH2 * 60 + eM2;
+    if (nowMin >= eMin2) return { state: "ended", startMin: sMin2, sH: sH2, sM: sM2 };
+    if (nowMin < sMin2) return { state: "upcoming", startMin: sMin2, sH: sH2, sM: sM2 };
+    return { state: "active", startMin: sMin2, sH: sH2, sM: sM2 };
+  }
+  var mStart = p.match(/^(\d{1,2}):(\d{2})\s*~/);
+  if (mStart) {
+    var sH3 = parseInt(mStart[1], 10), sM3 = parseInt(mStart[2], 10), sMin3 = sH3 * 60 + sM3;
+    return { state: nowMin < sMin3 ? "upcoming" : "active", startMin: sMin3, sH: sH3, sM: sM3 };
   }
   var mEnd = p.match(/~\s*(\d{1,2}):(\d{2})/);
-  if (mEnd) return nowMin < (parseInt(mEnd[1], 10) * 60 + parseInt(mEnd[2], 10));
-  return true;
+  if (mEnd) return { state: nowMin < (parseInt(mEnd[1], 10) * 60 + parseInt(mEnd[2], 10)) ? "active" : "ended", startMin: 0, sH: null, sM: null };
+  return { state: "active", startMin: 0, sH: null, sM: null };
+}
+function wbPlanLabel(ev, kind) {
+  var k = String(kind || "일정").trim();
+  if (ev && ev.sH !== null && ev.sH !== undefined) return (ev.sM ? (ev.sH + "시" + ev.sM + "분") : (ev.sH + "시")) + k + "예정";
+  return k + "예정";
 }
 function openWorkBoardSheet(filterKind, focusName) {
   var sh = $("sheet"); sh.hidden = false; sh.textContent = "";
   var wb = (ST.holiday && ST.holiday.work_board) || {}, isSample = !wb.ts;
   var rawRows = isSample ? WB_SAMPLE : (wb.rows || []);
   var dt = wb.date || iso(new Date());
-  var absRows = isSample ? rawRows : rawRows.filter(function (r) { return wbIsActiveNow(r.period, dt); });
   var lay = wbGetLayout(wb, isSample, rawRows);
-  var absByName = {};
-  absRows.forEach(function (r) { if (!r.name) return; if (!absByName[r.name]) absByName[r.name] = []; absByName[r.name].push(r); });
-  var allPeople = [], totalMembers = 0;
+  var absByName = {}, planByName = {};
+  rawRows.forEach(function (r) {
+    if (!r || !r.name) return;
+    var ev = wbEvalPeriod(r.period, dt, isSample);
+    if (ev.state === "active") {
+      if (!absByName[r.name]) absByName[r.name] = [];
+      absByName[r.name].push(r);
+    } else if (ev.state === "upcoming") {
+      if (!planByName[r.name]) planByName[r.name] = [];
+      planByName[r.name].push({ name: r.name, kind: r.kind || "(기타)", planLabel: wbPlanLabel(ev, r.kind), period: r.period || "", dest: r.dest || "", status: r.status || "", startMin: ev.startMin || 0 });
+    }
+  });
+  Object.keys(planByName).forEach(function (nm) { planByName[nm].sort(function (a, c) { return a.startMin - c.startMin; }); });
+  var allPeople = [], planPeople = [], totalMembers = 0;
   lay.zones.forEach(function (z) {
     totalMembers += z.members.length;
     z.members.forEach(function (nm) {
-      var recs = absByName[nm];
-      if (recs && recs.length) recs.forEach(function (rc) { allPeople.push({ name: nm, zone: z.name, kind: rc.kind || "(기타)", period: rc.period || "", dest: rc.dest || "", status: rc.status || "", work: false }); });
-      else allPeople.push({ name: nm, zone: z.name, kind: "정상근무", period: "정상 근무", dest: "", status: "정상근무", work: true });
+      var recs = absByName[nm], plans = planByName[nm] || [];
+      var planNote = plans.map(function (pl) { return pl.planLabel + (pl.period ? (" (" + pl.period + ")") : ""); }).join(", ");
+      if (recs && recs.length) {
+        recs.forEach(function (rc) {
+          var pStr = rc.period || "";
+          if (planNote) pStr = (pStr ? (pStr + " · ") : "") + planNote;
+          allPeople.push({ name: nm, zone: z.name, kind: rc.kind || "(기타)", period: pStr, dest: rc.dest || "", status: rc.status || "", work: false, plans: plans });
+        });
+      } else {
+        allPeople.push({ name: nm, zone: z.name, kind: "정상근무", period: planNote ? ("정상 근무 · " + planNote) : "정상 근무", dest: plans.length ? (plans[0].dest || "") : "", status: plans.length ? plans[0].planLabel : "정상근무", work: true, plans: plans });
+      }
+      plans.forEach(function (pl) {
+        planPeople.push({ name: nm, zone: z.name, kind: pl.planLabel, period: pl.period, dest: pl.dest, status: pl.status || "예정", startMin: pl.startMin, isPlan: true });
+      });
     });
   });
+  planPeople.sort(function (a, c) { return a.startMin - c.startMin; });
 
   var h = el("div", "sheet-h"), rf = el("button", "btn primary", "↻ 조회"), cl = el("button", "btn", "닫기");
   rf.addEventListener("click", function () {
@@ -1003,7 +1043,8 @@ function openWorkBoardSheet(filterKind, focusName) {
   }
   var cntMap = {}, order = [];
   allPeople.forEach(function (p) { var k = p.kind || "(기타)"; if (!cntMap[k]) { cntMap[k] = 0; order.push(k); } cntMap[k]++; });
-  order.sort(function (a, c) { if (a === "정상근무") return -1; if (c === "정상근무") return 1; return cntMap[c] - cntMap[a]; });
+  if (planPeople.length) { cntMap["예정"] = planPeople.length; order.push("예정"); }
+  order.sort(function (a, c) { if (a === "정상근무") return -1; if (c === "정상근무") return 1; if (a === "예정") return -1; if (c === "예정") return 1; return cntMap[c] - cntMap[a]; });
   var chips = el("div", "chips");
   var bAll = el("button", "btn" + (!filterKind ? " on" : ""), "전체 " + totalMembers);
   bAll.addEventListener("click", function () { openWorkBoardSheet("", ""); });
@@ -1020,31 +1061,38 @@ function openWorkBoardSheet(filterKind, focusName) {
       var zb = el("div", "wb-mzone"), zh = el("div", "wb-mzh");
       zh.appendChild(el("b", "", z.name));
       var wc = z.members.filter(function (nm) { return !absByName[nm]; }).length;
-      zh.appendChild(el("span", "tsub", z.members.length + "명 · 정상근무 " + wc));
+      var pc = z.members.filter(function (nm) { return !!(planByName[nm] && planByName[nm].length); }).length;
+      zh.appendChild(el("span", "tsub", z.members.length + "명 · 정상근무 " + wc + (pc ? (" · 예정 " + pc) : "")));
       zb.appendChild(zh);
       var g = el("div", "wb-mgrid");
       z.members.forEach(function (nm) {
-        var recs = absByName[nm], isWork = !recs || !recs.length, kind = isWork ? "정상근무" : (recs[0].kind || "(기타)");
+        var recs = absByName[nm], plans = planByName[nm] || [], isWork = !recs || !recs.length, kind = isWork ? "정상근무" : (recs[0].kind || "(기타)");
         var tile = el("div", "wb-mtile" + (isWork ? " work" : ""));
         var t1 = el("b", ""); t1.style.fontSize = "13px";
         if (isWork) t1.appendChild(el("span", "wb-mdot"));
         t1.appendChild(document.createTextNode(nm));
         tile.appendChild(t1);
-        tile.appendChild(el("span", isWork ? "tsub" : "pill", kind));
-        tile.addEventListener("click", function () { openWorkBoardSheet(kind, nm); });
+        if (isWork && !plans.length) {
+          tile.appendChild(el("span", "tsub", "정상근무"));
+        } else {
+          if (!isWork) tile.appendChild(el("span", "pill", kind));
+          plans.forEach(function (pl) { tile.appendChild(el("span", "pill wb-plan", pl.planLabel)); });
+        }
+        var targetTab = (isWork && plans.length) ? "예정" : kind;
+        tile.addEventListener("click", function () { openWorkBoardSheet(targetTab, nm); });
         g.appendChild(tile);
       });
       zb.appendChild(g); b.appendChild(zb);
     });
   } else {
-    var shown = allPeople.filter(function (p) { return (p.kind || "(기타)") === filterKind; });
+    var shown = filterKind === "예정" ? planPeople : allPeople.filter(function (p) { return (p.kind || "(기타)") === filterKind; });
     if (!shown.length) b.appendChild(el("div", "none", "표시할 인원이 없어요."));
     shown.forEach(function (r) {
       var c = el("div", "card" + (focusName && r.name === focusName ? " wb-mhi" : ""));
       var l1 = el("div", "row");
       l1.appendChild(el("b", "", r.name || ""));
       if (r.zone) l1.appendChild(el("span", "tsub", r.zone));
-      l1.appendChild(el("span", "pill", r.kind || ""));
+      l1.appendChild(el("span", "pill" + (r.isPlan ? " wb-plan" : ""), r.kind || ""));
       l1.appendChild(el("span", "grow"));
       if (r.status) l1.appendChild(el("span", "tsub", r.status));
       c.appendChild(l1);
