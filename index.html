@@ -176,6 +176,37 @@
   .hub-box b { display: block; font-size: 12.5px; margin-bottom: 5px; color: var(--muted); }
   .hub-box.warn b { color: var(--warn); }
   .hub-lk { display: inline-block; padding: 4px 10px; border-radius: 999px; background: var(--btn); color: var(--text); text-decoration: none; font-size: 12.5px; font-weight: 600; margin: 0 5px 5px 0; }
+  .chat-top .btn { padding: 5px 8px; font-size: 12px; white-space: nowrap; flex: none; }
+  #v-chat.write-on #c-log, #v-chat.write-on .chat-bar { display: none; }
+  #c-write-wrap { display: none; flex: 1; min-height: 0; flex-direction: column; overflow: hidden; }
+  #v-chat.write-on #c-write-wrap { display: flex; }
+  .mw-top { flex: 3 1 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; background: var(--panel); border-bottom: 2px solid var(--line); }
+  .mw-top-h { flex: none; display: flex; align-items: center; gap: 5px; }
+  .mw-top-h b { font-size: 12.5px; color: var(--muted); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mw-top-h .btn { padding: 4px 8px; font-size: 12px; flex: none; }
+  .mw-refs { flex: none; display: flex; gap: 5px; flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .mw-refs[hidden] { display: none; }
+  .mw-rchip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px; background: var(--card); border: 1px solid var(--line); font-size: 11.5px; white-space: nowrap; flex: none; }
+  .mw-rchip button { border: 0; background: none; color: var(--muted); padding: 0 2px; font-size: 12px; }
+  #mw-prompt { flex: 1; min-height: 0; width: 100%; resize: none; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); font-size: 13.5px; line-height: 1.45; }
+  .mw-bot { flex: 7 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .mw-tb { flex: none; display: flex; align-items: center; gap: 4px; padding: 6px 8px; background: var(--head); border-bottom: 1px solid var(--line); overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .mw-tb .btn { padding: 4px 8px; font-size: 12px; white-space: nowrap; flex: none; }
+  .mw-tb select { padding: 4px 6px; font-size: 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); color: var(--text); flex: none; }
+  .mw-canvas { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; background: #e8ebef; padding: 10px 8px 18px; }
+  :root[data-theme="black"] .mw-canvas { background: #14171c; }
+  .mw-paper { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 14px 12px; min-height: 100%; box-shadow: 0 1px 4px rgba(0,0,0,.06); display: flex; flex-direction: column; gap: 6px; }
+  .mw-p { min-height: 1.55em; outline: none; line-height: 1.65; white-space: pre-wrap; word-break: break-word; padding: 2px 3px; border-radius: 4px; }
+  .mw-p:focus { background: rgba(59,130,246,.06); }
+  .mw-p:empty::before { content: attr(data-ph); color: var(--muted); opacity: .65; }
+  .mw-tbl-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--line); border-radius: 4px; }
+  .mw-tbl { width: 100%; border-collapse: collapse; table-layout: auto; font-size: 13px; }
+  .mw-tbl td { border: 1px solid var(--line); padding: 5px 6px; min-width: 56px; outline: none; vertical-align: top; white-space: pre-wrap; word-break: break-word; }
+  .mw-tbl td.hdr { background: var(--panel); font-weight: 700; text-align: center; }
+  .mw-tbl td:focus { background: rgba(59,130,246,.08); }
+  .mw-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 5px 10px; background: var(--panel); border-top: 1px solid var(--line); font-size: 11.5px; color: var(--muted); }
+  .mw-chk-card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; }
+  .mw-chk-q { font-weight: 700; font-size: 13px; background: var(--panel); padding: 5px 8px; border-radius: 5px; margin: 5px 0; }
 </style>
 </head>
 <body>
@@ -196,6 +227,7 @@
     <div class="chat-top">
       <b id="c-title">오늘 대화</b>
       <span id="c-st" class="pill" hidden></span>
+      <button class="btn" id="c-write" title="글쓰기 모드 켜기/끄기">글쓰기</button>
       <button class="btn" id="c-mode" title="비서 ↔ 클로드 모드 전환">비서</button>
       <button class="btn" id="c-hist">지난 대화</button>
       <button class="btn primary" id="c-new">＋ 새 대화</button>
@@ -204,6 +236,49 @@
     <div class="chat-bar">
       <textarea id="c-in" rows="1" placeholder="먼데이에게 말하기"></textarea>
       <button class="btn primary" id="c-go">전송</button>
+    </div>
+    <div id="c-write-wrap">
+      <div class="mw-top">
+        <div class="mw-top-h">
+          <b>✨ AI 문장 · 양식 생성</b>
+          <input type="file" id="mw-ref-in" accept=".pdf,.hwpx,.txt,.md" multiple hidden>
+          <button class="btn" id="mw-ref-btn" title="참고 PDF·문서 첨부">📎 참고</button>
+          <button class="btn primary" id="mw-gen">생성·반영</button>
+        </div>
+        <div id="mw-refs" class="mw-refs" hidden></div>
+        <textarea id="mw-prompt" placeholder="예: 학부모 안내문 초안 써줘 / 불러온 양식의 날짜·장소만 바꿔줘"></textarea>
+      </div>
+      <div class="mw-bot">
+        <div class="mw-tb">
+          <input type="file" id="mw-open-in" accept=".hwpx,.txt,.md" hidden>
+          <button class="btn" id="mw-open">📂 열기</button>
+          <button class="btn" id="mw-save">💾 저장</button>
+          <button class="btn" id="mw-tbl">+표</button>
+          <button class="btn" id="mw-fact">🔍 팩트</button>
+          <button class="btn" id="mw-proof">✓ 문장</button>
+          <button class="btn" id="mw-b" title="굵게"><b>B</b></button>
+          <button class="btn" id="mw-u" title="밑줄"><u>U</u></button>
+          <button class="btn" id="mw-al" title="정렬 전환">≡ 좌</button>
+          <select id="mw-font" title="문서 글꼴">
+            <option value="맑은 고딕">맑은 고딕</option>
+            <option value="함초롬바탕">함초롬바탕</option>
+            <option value="함초롬돋움">함초롬돋움</option>
+            <option value="휴먼명조">휴먼명조</option>
+            <option value="바탕">바탕</option>
+            <option value="굴림">굴림</option>
+          </select>
+          <button class="btn" id="mw-clr">지우기</button>
+        </div>
+        <div class="mw-canvas">
+          <div id="mw-doc" class="mw-paper"></div>
+        </div>
+        <div class="mw-foot">
+          <span id="mw-cnt">0자</span>
+          <span id="mw-st">자동 저장</span>
+          <span class="grow"></span>
+          <button class="btn" id="mw-chk-view" style="padding:2px 7px;font-size:11px" hidden>오류확인 결과</button>
+        </div>
+      </div>
     </div>
   </section>
   <section id="v-hol" class="view"></section>
@@ -341,11 +416,12 @@ function gdReadAttFallback() {
     return gdDownloadJson(fs[0].id).catch(function () { return null; });
   }).catch(function () { return null; });
 }
-function gdSendCmd(cmd) {
+function gdSendCmd(cmd, maxTries) {
   var reqId = uid();
   var resId = cmd.id || reqId;
   if (!cmd.id) cmd.id = reqId;
   cmd.ts = Date.now() / 1000;
+  var lim = maxTries || 14;
   return gdUploadJson(reqId + ".json", GD.inboxId, cmd).then(function () {
     var tries = 0;
     return new Promise(function (resolve) {
@@ -357,10 +433,10 @@ function gdSendCmd(cmd) {
               resolve((d && d.res) || { ok: true });
               setTimeout(syncState, 800);
             }).catch(function () { resolve({ ok: true }); });
-          } else if (tries < 14) {
+          } else if (tries < lim) {
             setTimeout(waitRes, 1500);
           } else {
-            resolve({ ok: true, msg: "요청을 드라이브에 올렸어요. PC 먼데이가 곧 처리해요." });
+            resolve({ ok: false, error: "PC 먼데이 응답 시간이 지났어요. PC가 켜져 있고 v214 이상인지 확인해 주세요." });
             setTimeout(syncState, 3000);
           }
         }).catch(function () { resolve({ ok: false, error: "결과 확인 중 오류가 났어요." }); });
@@ -864,6 +940,433 @@ $("c-hist").addEventListener("click", function () {
   });
   sh.appendChild(b);
 });
+
+/* ── 3-B. 모바일 글쓰기 모드 (3:7 분할 · AI 문장/양식 생성 · HWPX 열기/저장 · 팩트체크 · 문장확인) ── */
+(function initMobileWrite() {
+  var LS_W = "monday_mwrite_v1";
+  var MW = {
+    on: false,
+    busy: false,
+    title: "먼데이 문서",
+    font: "맑은 고딕",
+    curIdx: 0,
+    blocks: [{ type: "p", text: "", align: "left", bold: false, underline: false, size: 11 }],
+    refs: [],
+    lastCheck: null,
+    saveT: 0
+  };
+  function mwApi(q, tries) {
+    return gdSendCmd({ op: "write", q: q }, tries || 60);
+  }
+  function mwNormBlocks(arr) {
+    var out = [];
+    (Array.isArray(arr) ? arr : []).forEach(function (b) {
+      if (!b || typeof b !== "object") return;
+      if (b.type === "table" && Array.isArray(b.rows) && b.rows.length) {
+        var rows = b.rows.map(function (r) {
+          return (Array.isArray(r) ? r : []).map(function (c) {
+            if (c && typeof c === "object") {
+              return { text: String(c.text || ""), colspan: Math.max(1, Number(c.colspan) || 1), rowspan: Math.max(1, Number(c.rowspan) || 1), header: !!c.header, align: c.align || "left", bg: c.bg || "", font: c.font || "" };
+            }
+            return { text: String(c == null ? "" : c), colspan: 1, rowspan: 1, header: false, align: "left", bg: "", font: "" };
+          });
+        }).filter(function (r) { return r.length; });
+        if (rows.length) out.push({ type: "table", rows: rows });
+      } else {
+        out.push({ type: "p", text: String(b.text == null ? "" : b.text), align: b.align || "left", bold: !!b.bold, underline: !!b.underline, size: Number(b.size) || 11, font: b.font || "" });
+      }
+    });
+    if (!out.length) out.push({ type: "p", text: "", align: "left", bold: false, underline: false, size: 11 });
+    return out;
+  }
+  function mwSaveLocal() {
+    clearTimeout(MW.saveT);
+    MW.saveT = setTimeout(function () {
+      try {
+        localStorage.setItem(LS_W, JSON.stringify({ title: MW.title, font: MW.font, blocks: MW.blocks, prompt: $("mw-prompt").value || "" }));
+        $("mw-st").textContent = "임시저장됨";
+      } catch (e) {}
+    }, 350);
+  }
+  function mwLoadLocal() {
+    try {
+      var d = JSON.parse(localStorage.getItem(LS_W) || "null");
+      if (d && typeof d === "object") {
+        if (d.title) MW.title = String(d.title);
+        if (d.font) MW.font = String(d.font);
+        if (Array.isArray(d.blocks) && d.blocks.length) MW.blocks = mwNormBlocks(d.blocks);
+        if (typeof d.prompt === "string") $("mw-prompt").value = d.prompt;
+      }
+    } catch (e) {}
+    $("mw-font").value = MW.font;
+  }
+  function mwPlainText() {
+    var lines = [];
+    MW.blocks.forEach(function (b) {
+      if (b.type === "table") {
+        (b.rows || []).forEach(function (r) {
+          lines.push(r.map(function (c) { return String(c.text || "").replace(/\s*\n\s*/g, " / "); }).join("\t"));
+        });
+      } else {
+        lines.push(String(b.text || ""));
+      }
+    });
+    return lines.join("\n");
+  }
+  function mwMarkdown() {
+    var out = [];
+    MW.blocks.forEach(function (b) {
+      if (b.type === "table" && b.rows && b.rows.length) {
+        var cols = Math.max.apply(null, b.rows.map(function (r) { return r.length; })) || 1;
+        b.rows.forEach(function (r, ri) {
+          var cs = r.map(function (c) { return String(c.text || "").replace(/\n/g, "<br>").replace(/\|/g, "\\|"); });
+          while (cs.length < cols) cs.push("");
+          out.push("| " + cs.join(" | ") + " |");
+          if (ri === 0) out.push("| " + cs.map(function () { return "---"; }).join(" | ") + " |");
+        });
+        out.push("");
+      } else {
+        var t = String(b.text || "");
+        if (b.bold && t.trim()) t = "**" + t + "**";
+        out.push(t);
+      }
+    });
+    return out.join("\n").trim() + "\n";
+  }
+  function mwUpdateMeta() {
+    var txt = mwPlainText().replace(/\s+/g, "");
+    $("mw-cnt").textContent = txt.length + "자";
+    var cur = MW.blocks[MW.curIdx];
+    var alMap = { left: "≡ 좌", center: "≡ 중", right: "≡ 우" };
+    $("mw-al").textContent = (cur && cur.type === "p" && alMap[cur.align]) || "≡ 좌";
+    $("mw-b").classList.toggle("primary", !!(cur && cur.type === "p" && cur.bold));
+    $("mw-u").classList.toggle("primary", !!(cur && cur.type === "p" && cur.underline));
+  }
+  function mwRenderDoc() {
+    var box = $("mw-doc"); box.textContent = "";
+    box.style.fontFamily = "'" + MW.font + "', -apple-system, 'Malgun Gothic', sans-serif";
+    MW.blocks.forEach(function (b, idx) {
+      if (b.type === "table") {
+        var wrap = el("div", "mw-tbl-wrap");
+        var tbl = document.createElement("table"); tbl.className = "mw-tbl";
+        (b.rows || []).forEach(function (row, ri) {
+          var tr = document.createElement("tr");
+          row.forEach(function (cell, ci) {
+            var td = document.createElement("td");
+            if (cell.header) td.className = "hdr";
+            if (cell.colspan > 1) td.colSpan = cell.colspan;
+            if (cell.rowspan > 1) td.rowSpan = cell.rowspan;
+            if (cell.align) td.style.textAlign = cell.align;
+            if (cell.bg) td.style.background = cell.bg;
+            if (cell.font) td.style.fontFamily = "'" + cell.font + "', sans-serif";
+            td.contentEditable = "true";
+            td.textContent = cell.text || "";
+            td.addEventListener("focus", function () { MW.curIdx = idx; mwUpdateMeta(); });
+            td.addEventListener("input", function () {
+              MW.blocks[idx].rows[ri][ci].text = td.innerText.replace(/\r/g, "");
+              mwUpdateMeta(); mwSaveLocal();
+            });
+            tr.appendChild(td);
+          });
+          tbl.appendChild(tr);
+        });
+        wrap.appendChild(tbl);
+        box.appendChild(wrap);
+      } else {
+        var p = el("div", "mw-p");
+        p.contentEditable = "true";
+        p.setAttribute("data-ph", idx === 0 ? "여기에 자유롭게 글을 쓰거나 위에서 AI로 생성하세요…" : "");
+        p.style.textAlign = b.align || "left";
+        p.style.fontWeight = b.bold ? "700" : "";
+        p.style.textDecoration = b.underline ? "underline" : "";
+        p.style.fontSize = Math.max(12, Math.min(22, (Number(b.size) || 11) + 3)) + "px";
+        if (b.font) p.style.fontFamily = "'" + b.font + "', sans-serif";
+        p.textContent = b.text || "";
+        p.addEventListener("focus", function () { MW.curIdx = idx; mwUpdateMeta(); });
+        p.addEventListener("input", function () {
+          MW.blocks[idx].text = p.innerText.replace(/\r/g, "");
+          mwUpdateMeta(); mwSaveLocal();
+        });
+        p.addEventListener("keydown", function (ev) {
+          if (ev.key === "Enter" && !ev.shiftKey) {
+            ev.preventDefault();
+            var nb = { type: "p", text: "", align: b.align || "left", bold: false, underline: false, size: 11, font: b.font || "" };
+            MW.blocks.splice(idx + 1, 0, nb);
+            MW.curIdx = idx + 1;
+            mwRenderDoc(); mwSaveLocal();
+            var ps = box.children;
+            if (ps[MW.curIdx] && ps[MW.curIdx].focus) ps[MW.curIdx].focus();
+          } else if (ev.key === "Backspace" && !(p.innerText || "") && MW.blocks.length > 1 && idx > 0) {
+            ev.preventDefault();
+            MW.blocks.splice(idx, 1);
+            MW.curIdx = Math.max(0, idx - 1);
+            mwRenderDoc(); mwSaveLocal();
+            var prev = box.children[MW.curIdx];
+            if (prev && prev.focus) prev.focus();
+          }
+        });
+        box.appendChild(p);
+      }
+    });
+    mwUpdateMeta();
+  }
+  function mwRenderRefs() {
+    var box = $("mw-refs"); box.textContent = "";
+    box.hidden = !MW.refs.length;
+    MW.refs.forEach(function (rf, i) {
+      var ch = el("span", "mw-rchip");
+      ch.appendChild(el("span", "", "📎 " + rf.filename));
+      var x = el("button", "", "×");
+      x.addEventListener("click", function () { MW.refs.splice(i, 1); mwRenderRefs(); });
+      ch.appendChild(x); box.appendChild(ch);
+    });
+  }
+  function mwSetBusy(on, label) {
+    MW.busy = !!on;
+    ["mw-gen", "mw-fact", "mw-proof", "mw-open", "mw-save"].forEach(function (id) { var b = $(id); if (b) b.disabled = MW.busy; });
+    $("mw-st").textContent = on ? (label || "처리 중…") : "자동 저장";
+  }
+  function mwDownload(filename, mime, content, isB64) {
+    var blob;
+    if (isB64) {
+      var bin = atob(content), arr = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      blob = new Blob([arr], { type: mime || "application/octet-stream" });
+    } else {
+      blob = new Blob([content], { type: mime || "text/plain;charset=utf-8" });
+    }
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+  }
+  function mwApplyReplace(quote, suggestion) {
+    if (!quote || !suggestion) return false;
+    var hit = false;
+    MW.blocks.forEach(function (b) {
+      if (hit) return;
+      if (b.type === "table") {
+        (b.rows || []).forEach(function (r) {
+          r.forEach(function (c) {
+            if (!hit && c.text && c.text.indexOf(quote) >= 0) { c.text = c.text.replace(quote, suggestion); hit = true; }
+          });
+        });
+      } else if (b.text && b.text.indexOf(quote) >= 0) {
+        b.text = b.text.replace(quote, suggestion); hit = true;
+      }
+    });
+    if (hit) { mwRenderDoc(); mwSaveLocal(); }
+    return hit;
+  }
+  function mwOpenCheckSheet(kind, res) {
+    var sh = $("sheet"); sh.hidden = false; sh.textContent = "";
+    var h = el("div", "sheet-h"), cl = el("button", "btn", "닫기");
+    cl.addEventListener("click", function () { sh.hidden = true; });
+    h.appendChild(el("b", "", kind === "fact" ? "🔍 팩트체크 결과" : "✓ 문장확인 결과"));
+    h.appendChild(cl); sh.appendChild(h);
+    var b = el("div", "sheet-b");
+    if (res.overall) {
+      var ov = el("div", "card", res.overall);
+      ov.style.fontWeight = "600";
+      b.appendChild(ov);
+    }
+    var issues = res.issues || [];
+    if (!issues.length) {
+      b.appendChild(el("div", "none", "발견된 문제가 없어요."));
+    }
+    issues.forEach(function (it) {
+      var c = el("div", "mw-chk-card");
+      var top = el("div", "row");
+      top.appendChild(el("span", "pill orange", it.verdict || it.kind || "확인"));
+      top.appendChild(el("span", "grow"));
+      if (it.quote && it.suggestion) {
+        var ap = el("button", "btn primary", "수정 반영");
+        ap.style.padding = "3px 8px"; ap.style.fontSize = "12px";
+        ap.addEventListener("click", function () {
+          if (mwApplyReplace(it.quote, it.suggestion)) { toast("본문에 반영했어요."); ap.textContent = "반영됨"; ap.disabled = true; }
+          else toast("본문에서 원문 문장을 찾지 못했어요.");
+        });
+        top.appendChild(ap);
+      }
+      c.appendChild(top);
+      if (it.quote) c.appendChild(el("div", "mw-chk-q", "“" + it.quote + "”"));
+      if (it.reason) { var rs = el("div", "", it.reason); rs.style.fontSize = "13px"; rs.style.marginTop = "4px"; c.appendChild(rs); }
+      if (it.suggestion) { var sg = el("div", "tsub", "→ 제안: " + it.suggestion); sg.style.marginTop = "5px"; c.appendChild(sg); }
+      (it.sources || []).forEach(function (sc) {
+        if (!sc || !sc.url) return;
+        var a = document.createElement("a"); a.className = "hub-lk"; a.href = sc.url; a.target = "_blank"; a.rel = "noopener";
+        a.textContent = "🔗 " + (sc.title || sc.url); a.style.marginTop = "6px";
+        c.appendChild(a);
+      });
+      b.appendChild(c);
+    });
+    sh.appendChild(b);
+  }
+  function mwToggle(force) {
+    MW.on = (typeof force === "boolean") ? force : !MW.on;
+    $("v-chat").classList.toggle("write-on", MW.on);
+    $("c-write").classList.toggle("primary", MW.on);
+    if (MW.on) mwRenderDoc();
+  }
+  $("c-write").addEventListener("click", function () { mwToggle(); });
+  $("mw-prompt").addEventListener("input", mwSaveLocal);
+  $("mw-font").addEventListener("change", function () {
+    MW.font = $("mw-font").value || "맑은 고딕";
+    mwRenderDoc(); mwSaveLocal();
+  });
+  $("mw-b").addEventListener("click", function () {
+    var b = MW.blocks[MW.curIdx];
+    if (b && b.type === "p") { b.bold = !b.bold; mwRenderDoc(); mwSaveLocal(); }
+  });
+  $("mw-u").addEventListener("click", function () {
+    var b = MW.blocks[MW.curIdx];
+    if (b && b.type === "p") { b.underline = !b.underline; mwRenderDoc(); mwSaveLocal(); }
+  });
+  $("mw-al").addEventListener("click", function () {
+    var b = MW.blocks[MW.curIdx];
+    if (b && b.type === "p") {
+      var ord = ["left", "center", "right"];
+      b.align = ord[(ord.indexOf(b.align || "left") + 1) % ord.length];
+      mwRenderDoc(); mwSaveLocal();
+    }
+  });
+  $("mw-tbl").addEventListener("click", function () {
+    var tbl = {
+      type: "table",
+      rows: [
+        [{ text: "항목", colspan: 1, rowspan: 1, header: true, align: "center", bg: "" }, { text: "내용", colspan: 1, rowspan: 1, header: true, align: "center", bg: "" }, { text: "비고", colspan: 1, rowspan: 1, header: true, align: "center", bg: "" }],
+        [{ text: "", colspan: 1, rowspan: 1, header: false, align: "left", bg: "" }, { text: "", colspan: 1, rowspan: 1, header: false, align: "left", bg: "" }, { text: "", colspan: 1, rowspan: 1, header: false, align: "left", bg: "" }],
+        [{ text: "", colspan: 1, rowspan: 1, header: false, align: "left", bg: "" }, { text: "", colspan: 1, rowspan: 1, header: false, align: "left", bg: "" }, { text: "", colspan: 1, rowspan: 1, header: false, align: "left", bg: "" }]
+      ]
+    };
+    MW.blocks.splice(MW.curIdx + 1, 0, tbl, { type: "p", text: "", align: "left", bold: false, underline: false, size: 11 });
+    MW.curIdx = MW.curIdx + 1;
+    mwRenderDoc(); mwSaveLocal();
+  });
+  $("mw-clr").addEventListener("click", function () {
+    if (!confirm("하단 글쓰기 내용을 모두 지울까요?")) return;
+    MW.blocks = [{ type: "p", text: "", align: "left", bold: false, underline: false, size: 11 }];
+    MW.curIdx = 0; MW.lastCheck = null; $("mw-chk-view").hidden = true;
+    mwRenderDoc(); mwSaveLocal();
+  });
+  $("mw-ref-btn").addEventListener("click", function () { $("mw-ref-in").value = ""; $("mw-ref-in").click(); });
+  $("mw-ref-in").addEventListener("change", function () {
+    var files = Array.prototype.slice.call(this.files || []);
+    files.forEach(function (f) {
+      if (MW.refs.length >= 5) { toast("참고 파일은 최대 5개까지 첨부할 수 있어요."); return; }
+      if (f.size > 8 * 1024 * 1024) { toast(f.name + " 파일이 8MB를 넘어요."); return; }
+      var fr = new FileReader();
+      fr.onload = function () {
+        var res = String(fr.result || "");
+        var b64 = res.indexOf(",") >= 0 ? res.split(",", 2)[1] : res;
+        MW.refs.push({ filename: f.name, b64: b64 });
+        mwRenderRefs();
+      };
+      fr.readAsDataURL(f);
+    });
+  });
+  $("mw-open").addEventListener("click", function () { $("mw-open-in").value = ""; $("mw-open-in").click(); });
+  $("mw-open-in").addEventListener("change", function () {
+    var f = this.files && this.files[0]; if (!f) return;
+    var low = f.name.toLowerCase();
+    if (low.endsWith(".txt") || low.endsWith(".md")) {
+      var tr = new FileReader();
+      tr.onload = function () {
+        MW.title = f.name.replace(/\.[^.]+$/, "");
+        MW.blocks = mwNormBlocks(String(tr.result || "").replace(/\r\n/g, "\n").split("\n").map(function (ln) { return { type: "p", text: ln }; }));
+        MW.curIdx = 0; mwRenderDoc(); mwSaveLocal(); toast("불러왔어요: " + f.name);
+      };
+      tr.readAsText(f, "utf-8");
+      return;
+    }
+    var fr = new FileReader();
+    fr.onload = function () {
+      var res = String(fr.result || ""), b64 = res.indexOf(",") >= 0 ? res.split(",", 2)[1] : res;
+      mwSetBusy(true, "HWPX 읽는 중…");
+      mwApi({ act: "import", filename: f.name, b64: b64 }, 30).then(function (r) {
+        mwSetBusy(false);
+        if (!r || !r.ok) { toast((r && r.error) || "파일을 열지 못했어요.", 4500); return; }
+        MW.title = r.title || f.name.replace(/\.[^.]+$/, "");
+        MW.blocks = mwNormBlocks(r.blocks);
+        MW.curIdx = 0; mwRenderDoc(); mwSaveLocal(); toast("불러왔어요: " + MW.title);
+      });
+    };
+    fr.readAsDataURL(f);
+  });
+  $("mw-save").addEventListener("click", function () {
+    var sh = $("sheet"); sh.hidden = false; sh.textContent = "";
+    var h = el("div", "sheet-h"), cl = el("button", "btn", "닫기");
+    cl.addEventListener("click", function () { sh.hidden = true; });
+    h.appendChild(el("b", "", "💾 문서 저장")); h.appendChild(cl); sh.appendChild(h);
+    var b = el("div", "sheet-b");
+    var ti = el("input", "inp"); ti.value = MW.title || "먼데이 문서"; ti.placeholder = "파일 이름";
+    ti.addEventListener("input", function () { MW.title = ti.value; mwSaveLocal(); });
+    b.appendChild(ti);
+    var r = el("div", "row"); r.style.marginTop = "12px"; r.style.flexWrap = "wrap";
+    var bH = el("button", "btn primary", "📄 HWPX 저장");
+    bH.addEventListener("click", function () {
+      sh.hidden = true; mwSetBusy(true, "HWPX 생성 중…");
+      mwApi({ act: "save", fmt: "hwpx", title: MW.title || "먼데이 문서", blocks: MW.blocks, font: MW.font }, 30).then(function (res) {
+        mwSetBusy(false);
+        if (!res || !res.ok || !res.b64) { toast((res && res.error) || "HWPX 저장에 실패했어요.", 4500); return; }
+        mwDownload(res.filename || ((MW.title || "먼데이 문서") + ".hwpx"), res.mime || "application/hwp+zip", res.b64, true);
+        toast("HWPX 파일을 내려받았어요.");
+      });
+    });
+    var bM = el("button", "btn", "📝 MD 저장");
+    bM.addEventListener("click", function () {
+      sh.hidden = true;
+      mwDownload((MW.title || "먼데이 문서") + ".md", "text/markdown;charset=utf-8", mwMarkdown(), false);
+      toast("마크다운 파일을 내려받았어요.");
+    });
+    var bT = el("button", "btn", "📃 TXT 저장");
+    bT.addEventListener("click", function () {
+      sh.hidden = true;
+      mwDownload((MW.title || "먼데이 문서") + ".txt", "text/plain;charset=utf-8", mwPlainText(), false);
+      toast("텍스트 파일을 내려받았어요.");
+    });
+    r.appendChild(bH); r.appendChild(bM); r.appendChild(bT); b.appendChild(r);
+    sh.appendChild(b);
+  });
+  $("mw-gen").addEventListener("click", function () {
+    if (MW.busy) return;
+    var prompt = ($("mw-prompt").value || "").trim();
+    if (!prompt && !MW.refs.length) { toast("상단 창에 요청 내용을 입력하거나 참고 파일을 첨부해 주세요."); return; }
+    mwSetBusy(true, "AI 작성 중…");
+    toast("PC 먼데이에서 글을 생성하고 있어요…", 3000);
+    mwApi({ act: "generate", prompt: prompt, blocks: MW.blocks, refs: MW.refs }, 70).then(function (r) {
+      mwSetBusy(false);
+      if (!r || !r.ok) { toast((r && r.error) || "생성에 실패했어요.", 4500); return; }
+      var nb = mwNormBlocks(r.blocks);
+      var mode = r.mode || "replace";
+      var emptyDoc = !mwPlainText().trim() && !MW.blocks.some(function (x) { return x.type === "table"; });
+      if (mode === "append" && !emptyDoc) MW.blocks = MW.blocks.concat(nb);
+      else MW.blocks = nb;
+      MW.curIdx = 0; mwRenderDoc(); mwSaveLocal();
+      toast(r.summary || "하단 문서에 반영했어요.", 3500);
+    });
+  });
+  function mwRunCheck(kind) {
+    if (MW.busy) return;
+    if (!mwPlainText().trim()) { toast("하단 글쓰기 창에 확인할 글을 먼저 적어 주세요."); return; }
+    mwSetBusy(true, kind === "fact" ? "팩트체크 중…" : "문장 확인 중…");
+    toast(kind === "fact" ? "팩트체크를 진행하고 있어요…" : "문장·논리를 확인하고 있어요…", 3000);
+    mwApi({ act: kind === "fact" ? "factcheck" : "proofread", blocks: MW.blocks }, 70).then(function (r) {
+      mwSetBusy(false);
+      if (!r || !r.ok) { toast((r && r.error) || "확인에 실패했어요.", 4500); return; }
+      MW.lastCheck = { kind: kind, res: r };
+      $("mw-chk-view").hidden = false;
+      mwOpenCheckSheet(kind, r);
+    });
+  }
+  $("mw-fact").addEventListener("click", function () { mwRunCheck("fact"); });
+  $("mw-proof").addEventListener("click", function () { mwRunCheck("proof"); });
+  $("mw-chk-view").addEventListener("click", function () {
+    if (MW.lastCheck) mwOpenCheckSheet(MW.lastCheck.kind, MW.lastCheck.res);
+  });
+  mwLoadLocal();
+})();
 
 /* ── 4. 할러데이 (출결 메모 + 교무실→음악실→메인→헤드리스 원격 실행) ── */
 function holRender() {
