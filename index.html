@@ -1272,6 +1272,324 @@ $("c-hist").addEventListener("click", function () {
       fr.readAsDataURL(f);
     });
   });
+  var MW_HWP = (function () {
+    var tdUtf8 = new TextDecoder("utf-8"), teUtf8 = new TextEncoder();
+    var CRC = new Uint32Array(256);
+    for (var i = 0; i < 256; i++) { var c = i; for (var k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1); CRC[i] = c >>> 0; }
+    function crc32(u8) { var c = 0xFFFFFFFF; for (var j = 0; j < u8.length; j++) c = CRC[(c ^ u8[j]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+    function inflate(u8, fmt) {
+      if (typeof DecompressionStream === "undefined") return Promise.reject(new Error("브라우저 압축 해제 미지원"));
+      var ds = new DecompressionStream(fmt || "deflate-raw"), w = ds.writable.getWriter();
+      w.write(u8); w.close();
+      return new Response(ds.readable).arrayBuffer().then(function (ab) { return new Uint8Array(ab); });
+    }
+    function unzip(u8) {
+      var dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), eocd = -1;
+      for (var p = u8.length - 22; p >= Math.max(0, u8.length - 65558); p--) { if (dv.getUint32(p, true) === 0x06054b50) { eocd = p; break; } }
+      if (eocd < 0) return Promise.reject(new Error("ZIP 형식이 아니에요."));
+      var cnt = dv.getUint16(eocd + 10, true), pos = dv.getUint32(eocd + 16, true), files = {}, tasks = [];
+      for (var n = 0; n < cnt && pos + 46 <= u8.length; n++) {
+        if (dv.getUint32(pos, true) !== 0x02014b50) break;
+        var mth = dv.getUint16(pos + 10, true), csz = dv.getUint32(pos + 20, true);
+        var nl = dv.getUint16(pos + 28, true), eln = dv.getUint16(pos + 30, true), cl = dv.getUint16(pos + 32, true), lh = dv.getUint32(pos + 42, true);
+        var nm = tdUtf8.decode(u8.subarray(pos + 46, pos + 46 + nl));
+        pos += 46 + nl + eln + cl;
+        if (lh + 30 > u8.length) continue;
+        var off = lh + 30 + dv.getUint16(lh + 26, true) + dv.getUint16(lh + 28, true);
+        var raw = u8.subarray(off, off + csz);
+        (function (name, method, chunk) {
+          if (method === 0) files[name] = new Uint8Array(chunk);
+          else if (method === 8) tasks.push(inflate(chunk, "deflate-raw").then(function (d) { files[name] = d; }));
+        })(nm, mth, raw);
+      }
+      return Promise.all(tasks).then(function () { return files; });
+    }
+    function zip(entries) {
+      var locs = [], cds = [], off = 0;
+      entries.forEach(function (ent) {
+        var nb = teUtf8.encode(ent.name), db = (ent.data instanceof Uint8Array) ? ent.data : teUtf8.encode(String(ent.data || "")), crc = crc32(db);
+        var lh = new Uint8Array(30 + nb.length), ldv = new DataView(lh.buffer);
+        ldv.setUint32(0, 0x04034b50, true); ldv.setUint16(4, 20, true); ldv.setUint32(14, crc, true);
+        ldv.setUint32(18, db.length, true); ldv.setUint32(22, db.length, true); ldv.setUint16(26, nb.length, true); lh.set(nb, 30);
+        locs.push(lh, db);
+        var ch = new Uint8Array(46 + nb.length), cdv = new DataView(ch.buffer);
+        cdv.setUint32(0, 0x02014b50, true); cdv.setUint16(4, 20, true); cdv.setUint16(6, 20, true);
+        cdv.setUint32(16, crc, true); cdv.setUint32(20, db.length, true); cdv.setUint32(24, db.length, true);
+        cdv.setUint16(28, nb.length, true); cdv.setUint32(42, off, true); ch.set(nb, 46);
+        cds.push(ch); off += lh.length + db.length;
+      });
+      var cdSz = cds.reduce(function (a, b) { return a + b.length; }, 0);
+      var eo = new Uint8Array(22), edv = new DataView(eo.buffer);
+      edv.setUint32(0, 0x06054b50, true); edv.setUint16(8, entries.length, true); edv.setUint16(10, entries.length, true);
+      edv.setUint32(12, cdSz, true); edv.setUint32(16, off, true);
+      var out = new Uint8Array(off + cdSz + 22), q = 0;
+      locs.forEach(function (b) { out.set(b, q); q += b.length; });
+      cds.forEach(function (b) { out.set(b, q); q += b.length; });
+      out.set(eo, q);
+      return out;
+    }
+    function xesc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+    function locTag(el) { return el && el.localName ? el.localName : String((el && el.tagName) || "").split(":").pop(); }
+    function parseHwpx(u8) {
+      return unzip(u8).then(function (files) {
+        var dp = new DOMParser(), charMap = {}, paraMap = {}, fontMap = {};
+        if (files["Contents/header.xml"]) {
+          try {
+            var hd = dp.parseFromString(tdUtf8.decode(files["Contents/header.xml"]), "application/xml");
+            Array.prototype.forEach.call(hd.getElementsByTagName("*"), function (e) {
+              var lt = locTag(e);
+              if (lt === "fontface" && (e.getAttribute("lang") || "").toUpperCase() === "HANGUL") {
+                Array.prototype.forEach.call(e.children || [], function (fe) {
+                  if (locTag(fe) === "font") fontMap[fe.getAttribute("id") || ""] = fe.getAttribute("face") || "";
+                });
+              } else if (lt === "charPr") {
+                var id = e.getAttribute("id") || "", h = Math.round((Number(e.getAttribute("height")) || 1100) / 100);
+                var bld = false, und = false, fn = "";
+                Array.prototype.forEach.call(e.children || [], function (ce) {
+                  var ct = locTag(ce);
+                  if (ct === "bold") bld = true;
+                  if (ct === "underline" && (ce.getAttribute("type") || "NONE").toUpperCase() !== "NONE") und = true;
+                  if (ct === "fontRef") fn = fontMap[ce.getAttribute("hangul") || "0"] || "";
+                });
+                charMap[id] = { size: Math.max(8, Math.min(28, h)), bold: bld, underline: und, font: fn };
+              } else if (lt === "paraPr") {
+                var pid = e.getAttribute("id") || "", al = "left";
+                Array.prototype.forEach.call(e.children || [], function (pe) {
+                  if (locTag(pe) === "align") {
+                    var hz = (pe.getAttribute("horizontal") || "LEFT").toLowerCase();
+                    if (hz === "center" || hz === "right" || hz === "justify") al = hz;
+                  }
+                });
+                paraMap[pid] = al;
+              }
+            });
+          } catch (e) {}
+        }
+        var secs = Object.keys(files).filter(function (k) { return /^Contents\/section\d+\.xml$/i.test(k); }).sort();
+        if (!secs.length) throw new Error("HWPX 본문(section.xml)을 찾지 못했어요.");
+        var blocks = [];
+        secs.forEach(function (sn) {
+          var doc = dp.parseFromString(tdUtf8.decode(files[sn]), "application/xml");
+          var root = doc.documentElement; if (!root) return;
+          Array.prototype.forEach.call(root.children || [], function (ch) {
+            if (locTag(ch) !== "p") return;
+            var tbls = Array.prototype.filter.call(ch.getElementsByTagName("*"), function (e) { return locTag(e) === "tbl"; });
+            if (tbls.length) {
+              tbls.forEach(function (tbl) {
+                var rows = [];
+                Array.prototype.forEach.call(tbl.children || [], function (tr) {
+                  if (locTag(tr) !== "tr") return;
+                  var row = [];
+                  Array.prototype.forEach.call(tr.children || [], function (tc) {
+                    if (locTag(tc) !== "tc") return;
+                    var cs = 1, rs = 1, hdr = (tc.getAttribute("header") === "1"), al = hdr ? "center" : "left", fn = "";
+                    var lines = [];
+                    Array.prototype.forEach.call(tc.children || [], function (ce) {
+                      var ct = locTag(ce);
+                      if (ct === "cellSpan") { cs = Math.max(1, Number(ce.getAttribute("colSpan")) || 1); rs = Math.max(1, Number(ce.getAttribute("rowSpan")) || 1); }
+                      if (ct === "subList") {
+                        Array.prototype.forEach.call(ce.children || [], function (pe) {
+                          if (locTag(pe) !== "p") return;
+                          if (paraMap[pe.getAttribute("paraPrIDRef") || ""]) al = paraMap[pe.getAttribute("paraPrIDRef") || ""];
+                          var ts = [];
+                          Array.prototype.forEach.call(pe.getElementsByTagName("*"), function (te) {
+                            if (locTag(te) === "run" && !fn && charMap[te.getAttribute("charPrIDRef") || ""]) fn = charMap[te.getAttribute("charPrIDRef") || ""].font || "";
+                            if (locTag(te) === "t") ts.push(te.textContent || "");
+                          });
+                          lines.push(ts.join(""));
+                        });
+                      }
+                    });
+                    row.push({ text: lines.join("\n").trim(), colspan: cs, rowspan: rs, header: hdr, align: al, bg: "", font: fn });
+                  });
+                  if (row.length) rows.push(row);
+                });
+                if (rows.length) blocks.push({ type: "table", rows: rows });
+              });
+            } else {
+              var al = paraMap[ch.getAttribute("paraPrIDRef") || ""] || "left";
+              var st = { size: 11, bold: false, underline: false, font: "" }, ts = [];
+              Array.prototype.forEach.call(ch.getElementsByTagName("*"), function (e) {
+                var lt = locTag(e);
+                if (lt === "run" && charMap[e.getAttribute("charPrIDRef") || ""]) st = charMap[e.getAttribute("charPrIDRef") || ""];
+                if (lt === "t") ts.push(e.textContent || "");
+              });
+              var txt = ts.join("");
+              if (txt || blocks.length) blocks.push({ type: "p", text: txt, align: al, bold: st.bold, underline: st.underline, size: st.size, font: st.font });
+            }
+          });
+        });
+        return blocks;
+      });
+    }
+    function buildHwpx(blocks, title, fontName) {
+      var df = String(fontName || "맑은 고딕").trim() || "맑은 고딕";
+      var NS = 'xmlns:ha="http://www.hancom.co.kr/hwpml/2011/app" xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph" xmlns:hp10="http://www.hancom.co.kr/hwpml/2016/paragraph" xmlns:hs="http://www.hancom.co.kr/hwpml/2011/section" xmlns:hc="http://www.hancom.co.kr/hwpml/2011/core" xmlns:hh="http://www.hancom.co.kr/hwpml/2011/head" xmlns:hhs="http://www.hancom.co.kr/hwpml/2011/history" xmlns:hm="http://www.hancom.co.kr/hwpml/2011/master-page" xmlns:hpf="http://www.hancom.co.kr/schema/2011/hpf" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf/" xmlns:ooxmlchart="http://www.hancom.co.kr/hwpml/2016/ooxmlchart" xmlns:hwpunitchar="http://www.hancom.co.kr/hwpml/2016/HwpUnitChar" xmlns:epub="http://www.idpf.org/2007/ops" xmlns:config="urn:oasis:names:tc:opendocument:xmlns:config:1.0"';
+      var fonts = [df], fMap = {}; fMap[df] = 0;
+      function fid(fn) { var s = String(fn || "").trim() || df; if (fMap[s] == null) { fMap[s] = fonts.length; fonts.push(s); } return fMap[s]; }
+      var chars = [[11, false, false, 0], [10, true, false, 0], [10, false, false, 0]], cMap = { "11_0_0_0": 0, "10_1_0_0": 1, "10_0_0_0": 2 };
+      function cid(sz, b, u, fn) { var f = fid(fn), k = sz + "_" + (b ? 1 : 0) + "_" + (u ? 1 : 0) + "_" + f; if (cMap[k] == null) { cMap[k] = chars.length; chars.push([sz, !!b, !!u, f]); } return cMap[k]; }
+      var alId = { justify: 0, left: 1, center: 2, right: 3 }, bodyXml = [], pidCnt = 100, tidCnt = 1000;
+      (blocks || []).forEach(function (b) {
+        if (b && b.type === "table" && Array.isArray(b.rows) && b.rows.length) {
+          var rows = b.rows, maxC = 1;
+          rows.forEach(function (r) { var s = 0; (r || []).forEach(function (c) { s += Math.max(1, Number(c.colspan) || 1); }); if (s > maxC) maxC = s; });
+          var cw = Math.max(2400, Math.floor(48190 / maxC)), occ = {}, trXml = [];
+          rows.forEach(function (r, ri) {
+            var cc = 0, tcXml = [];
+            (r || []).forEach(function (c) {
+              while (occ[ri + "," + cc]) cc++;
+              var cs = Math.max(1, Number(c.colspan) || 1), rs = Math.max(1, Number(c.rowspan) || 1);
+              for (var dr = 0; dr < rs; dr++) for (var dc = 0; dc < cs; dc++) occ[(ri + dr) + "," + (cc + dc)] = 1;
+              var bf = c.header ? 3 : 2, cp = cid(10, !!c.header, false, c.font || ""), pp = alId[c.align || (c.header ? "center" : "left")] || 1;
+              var lns = String(c.text || "").split("\n").map(function (ln) {
+                return '<hp:p id="' + (++pidCnt) + '" paraPrIDRef="' + pp + '" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="' + cp + '"><hp:t>' + xesc(ln) + '</hp:t></hp:run></hp:p>';
+              }).join("");
+              tcXml.push('<hp:tc name="" header="' + (c.header ? 1 : 0) + '" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="' + bf + '"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">' + lns + '</hp:subList><hp:cellAddr colAddr="' + cc + '" rowAddr="' + ri + '"/><hp:cellSpan colSpan="' + cs + '" rowSpan="' + rs + '"/><hp:cellSz width="' + (cw * cs) + '" height="' + (2400 * rs) + '"/><hp:cellMargin left="510" right="510" top="141" bottom="141"/></hp:tc>');
+              cc += cs;
+            });
+            trXml.push("<hp:tr>" + tcXml.join("") + "</hp:tr>");
+          });
+          bodyXml.push('<hp:p id="' + (++pidCnt) + '" paraPrIDRef="1" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="0"><hp:tbl id="' + (++tidCnt) + '" zOrder="0" numberingType="TABLE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" pageBreak="CELL" repeatHeader="1" rowCnt="' + rows.length + '" colCnt="' + maxC + '" cellSpacing="0" borderFillIDRef="2" noAdjust="0"><hp:sz width="48190" widthRelTo="ABSOLUTE" height="' + (rows.length * 2400) + '" heightRelTo="ABSOLUTE" protect="0"/><hp:pos treatAsChar="1" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="COLUMN" vertAlign="TOP" horzAlign="LEFT" vertOffset="0" horzOffset="0"/><hp:outMargin left="0" right="0" top="141" bottom="141"/><hp:inMargin left="510" right="510" top="141" bottom="141"/>' + trXml.join("") + '</hp:tbl></hp:run></hp:p>');
+        } else if (b) {
+          var cp = cid(Number(b.size) || 11, !!b.bold, !!b.underline, b.font || ""), pp = alId[b.align || "left"] != null ? alId[b.align || "left"] : 1;
+          String(b.text == null ? "" : b.text).split("\n").forEach(function (ln) {
+            bodyXml.push('<hp:p id="' + (++pidCnt) + '" paraPrIDRef="' + pp + '" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="' + cp + '"><hp:t>' + xesc(ln) + '</hp:t></hp:run></hp:p>');
+          });
+        }
+      });
+      var langs = ["HANGUL", "LATIN", "HANJA", "JAPANESE", "OTHER", "SYMBOL", "USER"];
+      var fi = fonts.map(function (fn, i) { return '<hh:font id="' + i + '" face="' + xesc(fn) + '" type="TTF" isEmbedded="0"><hh:typeInfo familyType="FCAT_GOTHIC" weight="6" proportion="4" contrast="0" strokeVariation="1" armStyle="1" letterform="1" midline="1" xHeight="1"/></hh:font>'; }).join("");
+      var fXml = langs.map(function (lg) { return '<hh:fontface lang="' + lg + '" fontCnt="' + fonts.length + '">' + fi + '</hh:fontface>'; }).join("");
+      var bfXml = '<hh:borderFill id="1" threeD="0" shadow="0" centerLine="NONE" breakCellSeparateLine="0"><hh:slash type="NONE" Crooked="0" isCounter="0"/><hh:backSlash type="NONE" Crooked="0" isCounter="0"/><hh:leftBorder type="NONE" width="0.1 mm" color="none"/><hh:rightBorder type="NONE" width="0.1 mm" color="none"/><hh:topBorder type="NONE" width="0.1 mm" color="none"/><hh:bottomBorder type="NONE" width="0.1 mm" color="none"/><hh:diagonal type="SOLID" width="0.1 mm" color="#000000"/></hh:borderFill>'
+        + '<hh:borderFill id="2" threeD="0" shadow="0" centerLine="NONE" breakCellSeparateLine="0"><hh:slash type="NONE" Crooked="0" isCounter="0"/><hh:backSlash type="NONE" Crooked="0" isCounter="0"/><hh:leftBorder type="SOLID" width="0.12 mm" color="#000000"/><hh:rightBorder type="SOLID" width="0.12 mm" color="#000000"/><hh:topBorder type="SOLID" width="0.12 mm" color="#000000"/><hh:bottomBorder type="SOLID" width="0.12 mm" color="#000000"/><hh:diagonal type="SOLID" width="0.1 mm" color="#000000"/></hh:borderFill>'
+        + '<hh:borderFill id="3" threeD="0" shadow="0" centerLine="NONE" breakCellSeparateLine="0"><hh:slash type="NONE" Crooked="0" isCounter="0"/><hh:backSlash type="NONE" Crooked="0" isCounter="0"/><hh:leftBorder type="SOLID" width="0.12 mm" color="#000000"/><hh:rightBorder type="SOLID" width="0.12 mm" color="#000000"/><hh:topBorder type="SOLID" width="0.12 mm" color="#000000"/><hh:bottomBorder type="SOLID" width="0.12 mm" color="#000000"/><hh:diagonal type="SOLID" width="0.1 mm" color="#000000"/><hh:fillBrush><hc:winBrush faceColor="#F2F4F7" hatchColor="#999999" alpha="0"/></hh:fillBrush></hh:borderFill>';
+      var cpXml = chars.map(function (c, i) {
+        return '<hh:charPr id="' + i + '" height="' + (c[0] * 100) + '" textColor="#000000" shadeColor="none" useFontSpace="0" useKerning="0" symMark="NONE" borderFillIDRef="1"><hh:fontRef hangul="' + c[3] + '" latin="' + c[3] + '" hanja="' + c[3] + '" japanese="' + c[3] + '" other="' + c[3] + '" symbol="' + c[3] + '" user="' + c[3] + '"/><hh:ratio hangul="100" latin="100" hanja="100" japanese="100" other="100" symbol="100" user="100"/><hh:spacing hangul="0" latin="0" hanja="0" japanese="0" other="0" symbol="0" user="0"/><hh:relSz hangul="100" latin="100" hanja="100" japanese="100" other="100" symbol="100" user="100"/><hh:offset hangul="0" latin="0" hanja="0" japanese="0" other="0" symbol="0" user="0"/>' + (c[1] ? '<hh:bold/>' : '') + '<hh:underline type="' + (c[2] ? 'BOTTOM' : 'NONE') + '" shape="SOLID" color="#000000"/><hh:strikeout shape="NONE" color="#000000"/><hh:outline type="NONE"/><hh:shadow type="NONE" color="#C0C0C0" offsetX="10" offsetY="10"/></hh:charPr>';
+      }).join("");
+      var ppXml = [[0, "JUSTIFY"], [1, "LEFT"], [2, "CENTER"], [3, "RIGHT"]].map(function (a) {
+        return '<hh:paraPr id="' + a[0] + '" tabPrIDRef="0" condense="0" fontLineHeight="0" snapToGrid="1" suppressLineNumbers="0" checked="0"><hh:align horizontal="' + a[1] + '" vertical="BASELINE"/><hh:heading type="NONE" idRef="0" level="0"/><hh:breakSetting breakLatinWord="KEEP_WORD" breakNonLatinWord="BREAK_WORD" widowOrphan="0" keepWithNext="0" keepLines="0" pageBreakBefore="0" lineWrap="BREAK"/><hh:autoSpacing eAsianEng="0" eAsianNum="0"/><hh:margin><hc:intent value="0" unit="HWPUNIT"/><hc:left value="0" unit="HWPUNIT"/><hc:right value="0" unit="HWPUNIT"/><hc:prev value="0" unit="HWPUNIT"/><hc:next value="240" unit="HWPUNIT"/></hh:margin><hh:lineSpacing type="PERCENT" value="160" unit="HWPUNIT"/><hh:border borderFillIDRef="1" offsetLeft="0" offsetRight="0" offsetTop="0" offsetBottom="0" connect="0" ignoreMargin="0"/></hh:paraPr>';
+      }).join("");
+      var headerXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes" ?><hh:head ' + NS + ' version="1.4" secCnt="1"><hh:beginNum page="1" footnote="1" endnote="1" pic="1" tbl="1" equation="1"/><hh:refList><hh:fontfaces itemCnt="7">' + fXml + '</hh:fontfaces><hh:borderFills itemCnt="3">' + bfXml + '</hh:borderFills><hh:charProperties itemCnt="' + chars.length + '">' + cpXml + '</hh:charProperties><hh:tabProperties itemCnt="1"><hh:tabPr id="0" autoTabLeft="0" autoTabRight="0"/></hh:tabProperties><hh:numberings itemCnt="1"><hh:numbering id="1" start="0"><hh:paraHead start="1" level="1" align="LEFT" useInstWidth="1" autoIndent="1" widthAdjust="0" textOffsetType="PERCENT" textOffset="50" numFormat="DIGIT" charPrIDRef="0" checkable="0">^1.</hh:paraHead></hh:numbering></hh:numberings><hh:paraProperties itemCnt="4">' + ppXml + '</hh:paraProperties><hh:styles itemCnt="1"><hh:style id="0" type="PARA" name="바탕글" engName="Normal" paraPrIDRef="0" charPrIDRef="0" nextStyleIDRef="0" langID="1042" lockForm="0"/></hh:styles></hh:refList></hh:head>';
+      var secPr = '<hp:p id="1" paraPrIDRef="1" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="0"><hp:secPr id="" textDirection="HORIZONTAL" spaceColumns="1134" tabStop="8000" outlineShapeIDRef="1" memoShapeIDRef="0" textVerticalWidthHead="0" masterPageCnt="0"><hp:grid lineGrid="0" charGrid="0" wonggojiFormat="0"/><hp:startNum pageStartsOn="BOTH" page="0" pic="0" tbl="0" equation="0"/><hp:visibility hideFirstHeader="0" hideFirstFooter="0" hideFirstMasterPage="0" border="SHOW_ALL" fill="SHOW_ALL" hideFirstPageNum="0" hideFirstEmptyLine="0" showLineNumber="0"/><hp:pagePr landscape="WIDELY" width="59528" height="84186" gutterType="LEFT_ONLY"><hp:margin header="4252" footer="4252" gutter="0" left="5669" right="5669" top="5669" bottom="4252"/></hp:pagePr><hp:footNotePr><hp:autoNumFormat type="DIGIT" userChar="" prefixChar="" suffixChar=")" supscript="0"/><hp:noteLine length="-1" type="SOLID" width="0.12 mm" color="#000000"/><hp:noteSpacing betweenNotes="283" belowLine="567" aboveLine="850"/><hp:numbering type="CONTINUOUS" newNum="1"/><hp:placement place="EACH_COLUMN" beneathText="0"/></hp:footNotePr><hp:endNotePr><hp:autoNumFormat type="DIGIT" userChar="" prefixChar="" suffixChar=")" supscript="0"/><hp:noteLine length="14692344" type="SOLID" width="0.12 mm" color="#000000"/><hp:noteSpacing betweenNotes="0" belowLine="567" aboveLine="850"/><hp:numbering type="CONTINUOUS" newNum="1"/><hp:placement place="END_OF_DOCUMENT" beneathText="0"/></hp:endNotePr><hp:pageBorderFill type="BOTH" borderFillIDRef="1" textBorder="PAPER" headerInside="0" footerInside="0" fillArea="PAPER"><hp:offset left="1417" right="1417" top="1417" bottom="1417"/></hp:pageBorderFill></hp:secPr></hp:run></hp:p>';
+      var secXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes" ?><hs:sec ' + NS + '>' + secPr + bodyXml.join("") + '</hs:sec>';
+      var hpf = '<?xml version="1.0" encoding="UTF-8" standalone="yes" ?><opf:package ' + NS + ' version="" unique-identifier="" id=""><opf:metadata><opf:title>' + xesc(title || "먼데이 문서") + '</opf:title><opf:language>ko</opf:language></opf:metadata><opf:manifest><opf:item id="header" href="Contents/header.xml" media-type="application/xml"/><opf:item id="section0" href="Contents/section0.xml" media-type="application/xml"/></opf:manifest><opf:spine><opf:itemref idref="header" linear="yes"/><opf:itemref idref="section0" linear="yes"/></opf:spine></opf:package>';
+      return zip([
+        { name: "mimetype", data: "application/hwp+zip" },
+        { name: "version.xml", data: '<?xml version="1.0" encoding="UTF-8" standalone="yes" ?><hv:HCFVersion xmlns:hv="http://www.hancom.co.kr/hwpml/2011/version" tagetApplication="WORDPROCESSOR" major="5" minor="1" micro="0" buildNumber="0" os="1" xmlVersion="1.4" application="Hancom Office Hangul" appVersion="11, 0, 0, 0"/>' },
+        { name: "META-INF/container.xml", data: '<?xml version="1.0" encoding="UTF-8" standalone="yes" ?><ocf:container xmlns:ocf="urn:oasis:names:tc:opendocument:xmlns:container" xmlns:hpf="http://www.hancom.co.kr/schema/2011/hpf"><ocf:rootfiles><ocf:rootfile full-path="Contents/content.hpf" media-type="application/hwpml-package+xml"/></ocf:rootfiles></ocf:container>' },
+        { name: "Contents/content.hpf", data: hpf },
+        { name: "Contents/header.xml", data: headerXml },
+        { name: "Contents/section0.xml", data: secXml }
+      ]);
+    }
+    function parseHwp(u8) {
+      if (u8.length < 512) return Promise.reject(new Error("올바른 .hwp 파일이 아니에요."));
+      var dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+      if (dv.getUint32(0, false) !== 0xD0CF11E0 || dv.getUint32(4, false) !== 0xA1B11AE1) return Promise.reject(new Error("구형 .hwp 형식이 아니에요."));
+      var secSz = 1 << dv.getUint16(30, true), miniSz = 1 << dv.getUint16(32, true);
+      var dirStart = dv.getUint32(48, true), miniCut = dv.getUint32(56, true);
+      var miniFatStart = dv.getUint32(60, true), difatStart = dv.getUint32(68, true), difatCnt = dv.getUint32(72, true);
+      function readSec(sid) { var o = 512 + sid * secSz; return (o >= 0 && o < u8.length) ? u8.subarray(o, Math.min(u8.length, o + secSz)) : new Uint8Array(0); }
+      var fatSecs = [];
+      for (var i = 0; i < 109; i++) fatSecs.push(dv.getUint32(76 + i * 4, true));
+      var curD = difatStart, seenD = {};
+      for (var d = 0; d < Math.min(difatCnt, 1024); d++) {
+        if (curD >= 0xFFFFFFFA || seenD[curD]) break;
+        seenD[curD] = 1;
+        var ch = readSec(curD); if (ch.length < secSz) break;
+        var cdv = new DataView(ch.buffer, ch.byteOffset, ch.byteLength);
+        for (var k = 0; k < secSz / 4 - 1; k++) fatSecs.push(cdv.getUint32(k * 4, true));
+        curD = cdv.getUint32(secSz - 4, true);
+      }
+      var fat = [];
+      fatSecs.forEach(function (fs) {
+        if (fs >= 0xFFFFFFFA) return;
+        var ch = readSec(fs); if (ch.length < secSz) return;
+        var fdv = new DataView(ch.buffer, ch.byteOffset, ch.byteLength);
+        for (var k = 0; k < secSz / 4; k++) fat.push(fdv.getUint32(k * 4, true));
+      });
+      function readChain(startSid, lim) {
+        var chunks = [], tot = 0, sid = startSid, seen = {};
+        while (sid < fat.length && sid < 0xFFFFFFFA && !seen[sid]) {
+          seen[sid] = 1; var ch = readSec(sid); chunks.push(ch); tot += ch.length;
+          if (lim != null && tot >= lim) break;
+          sid = fat[sid];
+        }
+        var out = new Uint8Array(lim != null ? Math.min(tot, lim) : tot), p = 0;
+        for (var j = 0; j < chunks.length && p < out.length; j++) { var sl = chunks[j].subarray(0, Math.min(chunks[j].length, out.length - p)); out.set(sl, p); p += sl.length; }
+        return out;
+      }
+      var dirB = readChain(dirStart, null), ents = [], td16 = new TextDecoder("utf-16le");
+      for (var off = 0; off + 128 <= dirB.length; off += 128) {
+        var ddv = new DataView(dirB.buffer, dirB.byteOffset + off, 128), nl = ddv.getUint16(64, true);
+        if (nl < 2 || nl > 64) { ents.push(null); continue; }
+        ents.push({ name: td16.decode(dirB.subarray(off, off + nl - 2)), type: dirB[off + 66], start: ddv.getUint32(116, true), size: ddv.getUint32(120, true) });
+      }
+      var miniStream = new Uint8Array(0), miniFat = [];
+      if (ents[0] && ents[0].type === 5) {
+        miniStream = readChain(ents[0].start, ents[0].size);
+        if (miniFatStart < 0xFFFFFFFA) {
+          var mfb = readChain(miniFatStart, null), mdv = new DataView(mfb.buffer, mfb.byteOffset, mfb.byteLength);
+          for (var k = 0; k + 4 <= mfb.length; k += 4) miniFat.push(mdv.getUint32(k, true));
+        }
+      }
+      function readMini(startSid, sz) {
+        var out = new Uint8Array(sz), p = 0, sid = startSid, seen = {};
+        while (sid < miniFat.length && sid < 0xFFFFFFFA && !seen[sid] && p < sz) {
+          seen[sid] = 1; var o = sid * miniSz, sl = miniStream.subarray(o, Math.min(miniStream.length, o + Math.min(miniSz, sz - p)));
+          out.set(sl, p); p += sl.length; sid = miniFat[sid];
+        }
+        return out;
+      }
+      var streams = {};
+      ents.forEach(function (e) { if (e && e.type === 2 && e.size) streams[e.name] = (e.size < miniCut && miniStream.length) ? readMini(e.start, e.size) : readChain(e.start, e.size); });
+      var fh = streams["FileHeader"] || new Uint8Array(0);
+      var comp = fh.length >= 40 && ((new DataView(fh.buffer, fh.byteOffset, fh.byteLength).getUint32(36, true) & 1) !== 0);
+      var secNames = Object.keys(streams).filter(function (k) { return /^Section\d+$/.test(k); }).sort();
+      function parseRec(data) {
+        var rdv = new DataView(data.buffer, data.byteOffset, data.byteLength), pos = 0, lines = [];
+        var extCtrl = { 1:1, 2:1, 3:1, 11:1, 12:1, 14:1, 15:1, 16:1, 17:1, 18:1, 21:1, 22:1, 23:1 };
+        while (pos + 4 <= data.length) {
+          var h = rdv.getUint32(pos, true); pos += 4;
+          var tag = h & 0x3FF, sz = (h >>> 20) & 0xFFF;
+          if (sz === 0xFFF) { if (pos + 4 > data.length) break; sz = rdv.getUint32(pos, true); pos += 4; }
+          if (pos + sz > data.length) break;
+          if (tag === 67) {
+            var chars = [], i = 0;
+            while (i + 2 <= sz) {
+              var code = rdv.getUint16(pos + i, true);
+              if (extCtrl[code]) { i += 16; continue; }
+              if (code === 9) { chars.push("\t"); i += 2; continue; }
+              if (code === 0 || (code >= 4 && code <= 8) || code === 19 || code === 20) { i += 2; continue; }
+              if (code === 10 || code === 13) chars.push("\n");
+              else if (code >= 32) chars.push(String.fromCharCode(code));
+              i += 2;
+            }
+            var ln = chars.join("").trim();
+            if (ln) lines.push(ln);
+          }
+          pos += sz;
+        }
+        return lines;
+      }
+      return Promise.all(secNames.map(function (sn) {
+        var sb = streams[sn];
+        if (!comp) return Promise.resolve(parseRec(sb));
+        return inflate(sb, "deflate-raw").catch(function () { return inflate(sb, "deflate"); }).then(parseRec).catch(function () { return []; });
+      })).then(function (all) {
+        var lines = [];
+        all.forEach(function (arr) { arr.forEach(function (l) { lines.push(l); }); });
+        if (!lines.length && streams["PrvText"]) {
+          var pt = td16.decode(streams["PrvText"]).replace(/\x00/g, "").trim();
+          if (pt) lines = pt.split(/\r?\n/);
+        }
+        if (!lines.length) throw new Error("브라우저에서 읽을 수 없는 .hwp(배포용/암호화) 파일이에요.");
+        return lines.map(function (l) { return { type: "p", text: l, align: "left", bold: false, underline: false, size: 11 }; });
+      });
+    }
+    return { parseHwpx: parseHwpx, buildHwpx: buildHwpx, parseHwp: parseHwp };
+  })();
   $("mw-open").addEventListener("click", function () { $("mw-open-in").value = ""; $("mw-open-in").click(); });
   $("mw-open-in").addEventListener("change", function () {
     var f = this.files && this.files[0]; if (!f) return;
@@ -1288,23 +1606,34 @@ $("c-hist").addEventListener("click", function () {
     }
     var fr = new FileReader();
     fr.onload = function () {
-      var res = String(fr.result || ""), b64 = res.indexOf(",") >= 0 ? res.split(",", 2)[1] : res;
-      mwSetBusy(true, "HWPX 읽는 중…");
-      mwApi({ act: "import", filename: f.name, b64: b64 }, 30).then(function (r) {
-        mwSetBusy(false);
-        if (!r || !r.ok) { toast((r && r.error) || "파일을 열지 못했어요.", 4500); return; }
-        MW.title = r.title || f.name.replace(/\.[^.]+$/, "");
-        MW.blocks = mwNormBlocks(r.blocks);
-        MW.curIdx = 0; mwRenderDoc(); mwSaveLocal(); toast("불러왔어요: " + MW.title);
+      var u8 = new Uint8Array(fr.result);
+      var isZip = u8.length >= 2 && u8[0] === 0x50 && u8[1] === 0x4B;
+      var stem = f.name.replace(/\.[^.]+$/, "");
+      var job = (low.endsWith(".hwpx") || isZip) ? MW_HWP.parseHwpx(u8) : MW_HWP.parseHwp(u8);
+      job.then(function (blks) {
+        MW.title = stem; MW.blocks = mwNormBlocks(blks); MW.curIdx = 0;
+        mwRenderDoc(); mwSaveLocal(); toast("모바일 단독으로 열었어요: " + f.name);
+      }).catch(function (err) {
+        if (!GD || !GD.token || !GD.inboxId) { toast((err && err.message) || "파일을 열지 못했어요.", 4500); return; }
+        var b64 = "", chunk = 0x8000;
+        for (var i = 0; i < u8.length; i += chunk) b64 += String.fromCharCode.apply(null, u8.subarray(i, i + chunk));
+        b64 = btoa(b64);
+        mwSetBusy(true, "PC 한글 변환 중…");
+        mwApi({ act: "import", filename: f.name, b64: b64 }, 30).then(function (r) {
+          mwSetBusy(false);
+          if (!r || !r.ok) { toast((r && r.error) || "파일을 열지 못했어요.", 4500); return; }
+          MW.title = r.title || stem; MW.blocks = mwNormBlocks(r.blocks);
+          MW.curIdx = 0; mwRenderDoc(); mwSaveLocal(); toast("불러왔어요: " + MW.title);
+        });
       });
     };
-    fr.readAsDataURL(f);
+    fr.readAsArrayBuffer(f);
   });
   $("mw-save").addEventListener("click", function () {
     var sh = $("sheet"); sh.hidden = false; sh.textContent = "";
     var h = el("div", "sheet-h"), cl = el("button", "btn", "닫기");
     cl.addEventListener("click", function () { sh.hidden = true; });
-    h.appendChild(el("b", "", "💾 문서 저장")); h.appendChild(cl); sh.appendChild(h);
+    h.appendChild(el("b", "", "💾 문서 저장 (모바일 단독)")); h.appendChild(cl); sh.appendChild(h);
     var b = el("div", "sheet-b");
     var ti = el("input", "inp"); ti.value = MW.title || "먼데이 문서"; ti.placeholder = "파일 이름";
     ti.addEventListener("input", function () { MW.title = ti.value; mwSaveLocal(); });
@@ -1312,13 +1641,19 @@ $("c-hist").addEventListener("click", function () {
     var r = el("div", "row"); r.style.marginTop = "12px"; r.style.flexWrap = "wrap";
     var bH = el("button", "btn primary", "📄 HWPX 저장");
     bH.addEventListener("click", function () {
-      sh.hidden = true; mwSetBusy(true, "HWPX 생성 중…");
-      mwApi({ act: "save", fmt: "hwpx", title: MW.title || "먼데이 문서", blocks: MW.blocks, font: MW.font }, 30).then(function (res) {
-        mwSetBusy(false);
-        if (!res || !res.ok || !res.b64) { toast((res && res.error) || "HWPX 저장에 실패했어요.", 4500); return; }
-        mwDownload(res.filename || ((MW.title || "먼데이 문서") + ".hwpx"), res.mime || "application/hwp+zip", res.b64, true);
-        toast("HWPX 파일을 내려받았어요.");
-      });
+      sh.hidden = true;
+      try {
+        var u8 = MW_HWP.buildHwpx(MW.blocks, MW.title || "먼데이 문서", MW.font);
+        var blob = new Blob([u8], { type: "application/hwp+zip" });
+        var a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = (MW.title || "먼데이 문서") + ".hwpx";
+        document.body.appendChild(a); a.click();
+        setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+        toast("HWPX 파일을 모바일 단독으로 저장했어요.");
+      } catch (e) {
+        toast("HWPX 저장 오류: " + (e && e.message || e), 4500);
+      }
     });
     var bM = el("button", "btn", "📝 MD 저장");
     bM.addEventListener("click", function () {
