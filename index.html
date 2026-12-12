@@ -42,6 +42,10 @@
   .view { display: none; padding: 12px; }
   .view.on { display: block; }
   .view.chat-v.on { display: flex; flex-direction: column; height: 100%; padding: 0; }
+  @keyframes swInL { from { opacity: .65; transform: translateX(22px); } to { opacity: 1; transform: none; } }
+  @keyframes swInR { from { opacity: .65; transform: translateX(-22px); } to { opacity: 1; transform: none; } }
+  .view.sw-l { animation: swInL .16s ease-out; }
+  .view.sw-r { animation: swInR .16s ease-out; }
   nav.bot { flex: none; display: grid; grid-template-columns: repeat(6, 1fr); background: var(--head);
             border-top: 1px solid var(--line); padding: 4px 2px calc(6px + env(safe-area-inset-bottom)); }
   nav.bot button { border: 0; background: transparent; padding: 6px 1px; display: flex; flex-direction: column; align-items: center; gap: 2px; color: var(--muted); font-size: 10.5px; font-weight: 600; border-radius: 8px; }
@@ -1762,9 +1766,18 @@ function hubRender() {
 }
 
 /* ── 탭·인증·주기 동기화 ── */
-function setTab(v) {
+var TAB_ORDER = ["cal", "notes", "chat", "hol", "hub", "ctrl"];
+function setTab(v, dir) {
   TAB = v;
-  ["cal", "notes", "chat", "hol", "hub", "ctrl"].forEach(function (k) { $("v-" + k).classList.toggle("on", k === v); });
+  TAB_ORDER.forEach(function (k) {
+    var ve = $("v-" + k);
+    ve.classList.remove("sw-l", "sw-r");
+    ve.classList.toggle("on", k === v);
+    if (k === v && dir) {
+      void ve.offsetWidth;
+      ve.classList.add(dir > 0 ? "sw-l" : "sw-r");
+    }
+  });
   Array.prototype.forEach.call($("bot-nav").querySelectorAll("button"), function (b) { b.classList.toggle("on", b.getAttribute("data-v") === v); });
   if (v === "ctrl" && !CC.loaded) ccLoad(false);
   renderActive();
@@ -1773,6 +1786,47 @@ $("bot-nav").addEventListener("click", function (e) {
   var b = e.target.closest && e.target.closest("button");
   if (b && b.getAttribute("data-v")) setTab(b.getAttribute("data-v"));
 });
+(function initTabSwipe() {
+  var mainEl = document.querySelector("main");
+  if (!mainEl) return;
+  var st = null;
+  function hasHorizScroll(el) {
+    var cur = el;
+    while (cur && cur !== mainEl && cur !== document.body) {
+      if (cur.tagName === "INPUT" || cur.tagName === "TEXTAREA" || cur.tagName === "SELECT" || cur.isContentEditable) return true;
+      if (cur.classList && cur.classList.contains("cc-screen")) return true;
+      if (cur.scrollWidth > cur.clientWidth + 6) {
+        var ox = getComputedStyle(cur).overflowX;
+        if (ox === "auto" || ox === "scroll") return true;
+      }
+      cur = cur.parentElement;
+    }
+    return false;
+  }
+  mainEl.addEventListener("touchstart", function (e) {
+    if (!e.touches || e.touches.length !== 1) { st = null; return; }
+    var sh = $("sheet"), ag = $("auth-gate");
+    if ((sh && !sh.hidden) || (ag && !ag.hidden)) { st = null; return; }
+    var t = e.touches[0];
+    if (t.clientX < 22 || t.clientX > window.innerWidth - 22) { st = null; return; }
+    if (hasHorizScroll(e.target)) { st = null; return; }
+    st = { x: t.clientX, y: t.clientY, t: Date.now() };
+  }, { passive: true });
+  mainEl.addEventListener("touchcancel", function () { st = null; }, { passive: true });
+  mainEl.addEventListener("touchend", function (e) {
+    if (!st || !e.changedTouches || !e.changedTouches.length) { st = null; return; }
+    var t = e.changedTouches[0];
+    var dx = t.clientX - st.x, dy = t.clientY - st.y, dt = Date.now() - st.t;
+    st = null;
+    if (dt > 650 || Math.abs(dx) < 56 || Math.abs(dx) < Math.abs(dy) * 1.45) return;
+    var sel = window.getSelection && window.getSelection();
+    if (sel && !sel.isCollapsed && String(sel).trim()) return;
+    var idx = TAB_ORDER.indexOf(TAB);
+    if (idx < 0) return;
+    var nxt = idx + (dx < 0 ? 1 : -1);
+    if (nxt >= 0 && nxt < TAB_ORDER.length) setTab(TAB_ORDER[nxt], dx < 0 ? 1 : -1);
+  }, { passive: true });
+})();
 $("ref-btn").addEventListener("click", function () {
   if (TAB === "ctrl") ccLoad(false);
   else if (TAB === "hub") hubRefresh();
