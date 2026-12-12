@@ -243,6 +243,8 @@
           <b>✨ AI 문장 · 양식 생성</b>
           <input type="file" id="mw-ref-in" accept=".pdf,.hwp,.hwpx,.txt,.md" multiple hidden>
           <button class="btn" id="mw-ref-btn" title="참고 PDF·HWP·HWPX·문서 첨부">📎 참고</button>
+          <input type="file" id="mw-auto-in" accept=".hwp,.hwpx" hidden>
+          <button class="btn" id="mw-auto" title="내 PC 로컬 정보로 .hwp/.hwpx 이력서·신청서 빈칸 자동 기입">👤 자동기입</button>
           <button class="btn primary" id="mw-gen">생성·반영</button>
         </div>
         <div id="mw-refs" class="mw-refs" hidden></div>
@@ -251,8 +253,6 @@
       <div class="mw-bot">
         <div class="mw-tb">
           <input type="file" id="mw-open-in" accept=".hwp,.hwpx,.txt,.md" hidden>
-          <input type="file" id="mw-auto-in" accept=".hwp,.hwpx" hidden>
-          <button class="btn" id="mw-auto" title="내 PC 로컬 정보로 .hwp/.hwpx 이력서·신청서 빈칸 자동 기입">👤 자동기입</button>
           <button class="btn" id="mw-open">📂 열기</button>
           <button class="btn" id="mw-save">💾 저장</button>
           <button class="btn" id="mw-tbl">+표</button>
