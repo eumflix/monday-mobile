@@ -228,8 +228,9 @@
       <b id="c-title">오늘 대화</b>
       <span id="c-st" class="pill" hidden></span>
       <button class="btn" id="c-write" title="글쓰기 모드 켜기/끄기">글쓰기</button>
-      <button class="btn" id="c-mode" title="비서 ↔ 클로드 모드 전환">비서</button>
-      <button class="btn" id="c-hist">지난 대화</button>
+      <button class="btn" id="c-mode" title="비서 ↔ 클로드 ↔ AGY 모드 전환">비서</button>
+      <select class="btn" id="c-model" title="현재 AI 모델 선택" style="padding:3px 6px;max-width:98px" hidden></select>
+      <button class="btn" id="c-hist">세션·기록</button>
       <button class="btn primary" id="c-new">＋ 새 대화</button>
     </div>
     <div id="c-log" class="chat-log"></div>
@@ -874,30 +875,68 @@ function openNoteSheet(shown, idx) {
   f.appendChild(sb); f.appendChild(el("span", "grow")); f.appendChild(cp); sh.appendChild(f);
 }
 
-/* ── 3. 대화 ── */
+/* ── 3. 대화 (v224 3단 모드 · 모델 선택 · 프로젝트/세션 스위처 · HANDOFF/넥서스) ── */
 var CHAT_SIG = "";
-function chatSyncMode(mode) {
-  var isCl = mode === "claude", b = $("c-mode"), inp = $("c-in");
-  if (b) { b.textContent = isCl ? "✦ 클로드" : "비서"; b.classList.toggle("primary", isCl); }
-  if (inp) inp.placeholder = isCl ? "✦ 클로드 모드 (자유롭게 질문·작업)" : "먼데이에게 말하기";
+function chatSyncModels(mode, bridge) {
+  var sel = $("c-model"); if (!sel) return;
+  var isAg = mode === "claude" || mode === "gemini";
+  var choices = (bridge && bridge.model_choices && bridge.model_choices[mode]) || [];
+  var curMdl = (bridge && bridge.models && bridge.models[mode]) || "";
+  sel.hidden = !isAg || !choices.length;
+  if (!isAg || !choices.length) return;
+  var key = mode + ":" + JSON.stringify(choices);
+  if (sel.dataset.key !== key) {
+    sel.dataset.key = key;
+    sel.textContent = "";
+    choices.forEach(function (ch) {
+      var o = document.createElement("option");
+      o.value = ch.id || "";
+      o.textContent = ch.label || ch.id || "기본";
+      sel.appendChild(o);
+    });
+  }
+  if (sel.value !== curMdl) sel.value = curMdl;
+}
+function chatSyncMode(mode, bridge) {
+  var isCl = mode === "claude", isGm = mode === "gemini", b = $("c-mode"), inp = $("c-in");
+  if (b) {
+    b.textContent = isCl ? "✦ 클로드" : (isGm ? "✦ AGY" : "비서");
+    b.classList.toggle("primary", isCl);
+    b.style.background = isGm ? "#0f766e" : "";
+    b.style.color = isGm ? "#fff" : "";
+    b.style.borderColor = isGm ? "#0f766e" : "";
+  }
+  if (inp) inp.placeholder = isCl ? "✦ 클로드 모드 (자유롭게 질문·작업)" : (isGm ? "✦ AGY 모드 (맥락 자동 인수인계)" : "먼데이에게 말하기");
+  chatSyncModels(mode, bridge || (ST.chat && ST.chat.bridge));
 }
 $("c-mode").addEventListener("click", function () {
   var cur = (ST.chat && ST.chat.mode) || "assistant";
-  var nxt = cur === "claude" ? "assistant" : "claude";
+  var nxt = cur === "assistant" ? "claude" : (cur === "claude" ? "gemini" : "assistant");
   if (!ST.chat) ST.chat = {};
   ST.chat.mode = nxt;
-  chatSyncMode(nxt);
-  toast(nxt === "claude" ? "✦ 클로드 모드로 전환 중…" : "비서 모드로 전환 중…", 2000);
+  chatSyncMode(nxt, ST.chat.bridge);
+  toast(nxt === "claude" ? "✦ 클로드 모드로 전환 중…" : (nxt === "gemini" ? "✦ AGY 모드로 전환 중…" : "비서 모드로 전환 중…"), 2000);
   gdSendCmd({ op: "chat_mode", mode: nxt }).then(function (r) {
-    if (r && r.mode) { ST.chat.mode = r.mode; chatSyncMode(r.mode); }
-    toast((ST.chat.mode === "claude") ? "✦ 클로드 모드로 전환했어요." : "비서 모드로 돌아왔어요.");
+    if (r && r.mode) { ST.chat.mode = r.mode; if (r.bridge) ST.chat.bridge = r.bridge; chatSyncMode(r.mode, ST.chat.bridge); }
+    toast(ST.chat.mode === "claude" ? "✦ 클로드 모드로 전환했어요." : (ST.chat.mode === "gemini" ? "✦ AGY 모드로 전환했어요." : "비서 모드로 돌아왔어요."));
+  });
+});
+if ($("c-model")) $("c-model").addEventListener("change", function () {
+  var mode = (ST.chat && ST.chat.mode) || "assistant";
+  if (mode !== "claude" && mode !== "gemini") return;
+  var val = this.value || "";
+  gdSendCmd({ op: "chat_bridge", q: { sub: "set_model", agent: mode, model: val } }).then(function (r) {
+    if (r && r.ok) {
+      if (r.bridge && ST.chat) ST.chat.bridge = r.bridge;
+      toast("모델을 변경했어요: " + (r.label || "기본"));
+    } else toast((r && r.error) || "모델을 바꾸지 못했어요.");
   });
 });
 function chatRender() {
   var c = ST.chat || {};
-  chatSyncMode(c.mode || "assistant");
+  chatSyncMode(c.mode || "assistant", c.bridge);
   $("c-title").textContent = c.title || "오늘 대화";
-  var st = $("c-st"); st.textContent = "생각 중…"; st.hidden = !c.busy;
+  var st = $("c-st"); st.textContent = c.status_text || "생각 중…"; st.hidden = !c.busy;
   var items = c.items || [], sig = JSON.stringify(items);
   if (sig === CHAT_SIG) return;
   CHAT_SIG = sig;
@@ -929,9 +968,96 @@ $("c-hist").addEventListener("click", function () {
   var sh = $("sheet"); sh.hidden = false; sh.textContent = "";
   var h = el("div", "sheet-h"), cl = el("button", "btn", "닫기");
   cl.addEventListener("click", function () { sh.hidden = true; });
-  h.appendChild(el("b", "", "지난 대화")); h.appendChild(cl); sh.appendChild(h);
-  var b = el("div", "sheet-b"), days = ST.chat_days || [];
-  if (!days.length) b.appendChild(el("div", "none", "지난 대화가 없어요."));
+  h.appendChild(el("b", "", "프로젝트 · 세션 · 지난 대화")); h.appendChild(cl); sh.appendChild(h);
+  var b = el("div", "sheet-b");
+  var br = (ST.chat && ST.chat.bridge) || null;
+  if (br && Array.isArray(br.projects) && br.projects.length) {
+    b.appendChild(el("div", "mh-grp", "AI 브릿지 세션 (" + (br.active_project_name || "") + ")"));
+    var actRow = el("div", "row"); actRow.style.marginBottom = "8px"; actRow.style.flexWrap = "wrap";
+    var bCarry = el("button", "btn", "↪ 맥락잇기 새 세션");
+    bCarry.addEventListener("click", function () {
+      sh.hidden = true; toast("새 세션 준비 중…");
+      gdSendCmd({ op: "chat_bridge", q: { sub: "create_session", carry_handoff: true } }).then(function () { CHAT_SIG = ""; syncState(); });
+    });
+    var bHo = el("button", "btn", "📋 HANDOFF.md");
+    bHo.addEventListener("click", function () {
+      gdSendCmd({ op: "chat_bridge", q: { sub: "export_handoff", target: "file" } }).then(function (r) {
+        toast((r && r.ok) ? ("HANDOFF 저장 완료: " + (r.path || "")) : ((r && r.error) || "저장 실패"));
+      });
+    });
+    var bRepo = el("button", "btn", "🐙 GitHub 저장소");
+    bRepo.addEventListener("click", function () {
+      sh.textContent = "";
+      var rh = el("div", "sheet-h"), rcl = el("button", "btn", "닫기");
+      rcl.addEventListener("click", function () { sh.hidden = true; });
+      rh.appendChild(el("b", "", "🐙 저장소 / ✨ 새 프로젝트")); rh.appendChild(rcl); sh.appendChild(rh);
+      var rb = el("div", "sheet-b");
+      rb.appendChild(el("div", "mh-grp", "✨ 새 로컬 프로젝트 만들기 (PC 폴더 + git init)"));
+      var nrow = el("div", "row"); nrow.style.marginBottom = "10px";
+      var ninp = el("input", "inp"); ninp.placeholder = "예: music-quiz 또는 새_앱";
+      var ngo = el("button", "btn primary", "만들기"); ngo.style.flex = "none";
+      ngo.addEventListener("click", function () {
+        var nm = (ninp.value || "").trim();
+        if (!nm) { toast("새 프로젝트 이름을 먼저 입력해 주세요."); ninp.focus(); return; }
+        sh.hidden = true; toast("✨ PC 에 새 프로젝트 생성 중…", 3500);
+        gdSendCmd({ op: "chat_bridge", q: { sub: "create_project", name: nm } }, 30).then(function (r) {
+          if (r && r.ok) { CHAT_SIG = ""; syncState(); toast("✨ 새 프로젝트 생성 완료: " + nm); }
+          else toast((r && r.error) || "새 프로젝트를 만들지 못했어요.", 5000);
+        });
+      });
+      nrow.appendChild(ninp); nrow.appendChild(ngo); rb.appendChild(nrow);
+      rb.appendChild(el("div", "mh-grp", "🐙 기존 GitHub 저장소 불러오기"));
+      var rrow = el("div", "row");
+      var rinp = el("input", "inp"); rinp.placeholder = "eumflix/clara 또는 GitHub URL";
+      var rgo = el("button", "btn primary", "열기"); rgo.style.flex = "none";
+      function openRepo(spec, nm) {
+        if (!spec) { toast("저장소 이름(예: clara 또는 eumflix/clara)을 입력해 주세요."); rinp.focus(); return; }
+        sh.hidden = true; toast("🐙 PC 에서 저장소 연결/클론 중…", 4000);
+        gdSendCmd({ op: "chat_bridge", q: { sub: "clone_repo", repo: spec, name: nm || "" } }, 45).then(function (r) {
+          if (r && r.ok) { CHAT_SIG = ""; syncState(); toast("🐙 저장소 연결 완료: " + (r.slug || spec)); }
+          else toast((r && r.error) || "저장소를 불러오지 못했어요.", 5000);
+        });
+      }
+      rgo.addEventListener("click", function () { openRepo((rinp.value || "").trim(), ""); });
+      rrow.appendChild(rinp); rrow.appendChild(rgo); rb.appendChild(rrow);
+      var hProjs = (ST.hub && Array.isArray(ST.hub.projects)) ? ST.hub.projects : [];
+      var hints = [];
+      hProjs.forEach(function (hp) {
+        (Array.isArray(hp.links) ? hp.links : []).forEach(function (l) {
+          var mt = l && typeof l.url === "string" && l.url.match(/^https:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)/);
+          if (mt && !hints.some(function (x) { return x.slug === mt[1]; })) hints.push({ slug: mt[1], name: hp.name || mt[1] });
+        });
+      });
+      if (hints.length) {
+        rb.appendChild(el("div", "mh-grp", "넥서스 등록 저장소"));
+        hints.forEach(function (it) {
+          var hb = el("button", "mh-day");
+          var ht = el("div", "", "🐙 " + it.name); ht.style.fontWeight = "700"; hb.appendChild(ht);
+          hb.appendChild(el("div", "tsub", it.slug));
+          hb.addEventListener("click", function () { openRepo(it.slug, it.name); });
+          rb.appendChild(hb);
+        });
+      }
+      sh.appendChild(rb);
+    });
+    actRow.appendChild(bCarry); actRow.appendChild(bHo); actRow.appendChild(bRepo); b.appendChild(actRow);
+    br.projects.forEach(function (p) {
+      b.appendChild(el("div", "tsub", "📁 " + p.name));
+      (p.sessions || []).filter(function (s) { return !s.archived; }).forEach(function (s) {
+        var btn = el("button", "mh-day" + (br.active_session_id === s.id ? " on" : ""));
+        var t = el("div", "", s.title || s.id); t.style.fontWeight = "700"; btn.appendChild(t);
+        btn.appendChild(el("div", "tsub", "메시지 " + (s.msg_count || 0) + "건"));
+        btn.addEventListener("click", function () {
+          sh.hidden = true; toast("세션 불러오는 중…");
+          gdSendCmd({ op: "chat_bridge", q: { sub: "select_session", project_id: p.id, session_id: s.id } }).then(function () { CHAT_SIG = ""; syncState(); });
+        });
+        b.appendChild(btn);
+      });
+    });
+  }
+  var days = ST.chat_days || [];
+  if (days.length) b.appendChild(el("div", "mh-grp", "날짜별 지난 대화"));
+  else if (!br) b.appendChild(el("div", "none", "지난 대화가 없어요."));
   var lg = "";
   days.forEach(function (d) {
     if (d.group && d.group !== lg) { lg = d.group; b.appendChild(el("div", "mh-grp", d.group)); }
