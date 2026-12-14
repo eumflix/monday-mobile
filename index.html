@@ -51,21 +51,20 @@
   nav.bot button { border: 0; background: transparent; padding: 6px 1px; display: flex; flex-direction: column; align-items: center; gap: 2px; color: var(--muted); font-size: 10.5px; font-weight: 600; border-radius: 8px; }
   nav.bot button .ic { font-size: 18px; line-height: 1.1; }
   nav.bot button.on { color: var(--brand); }
-  /* v226 넓은 화면(폴드 편 화면·태블릿·PC 창): 하단 탭 대신 PC 캘린더처럼 나란히.
-     wide2(600~999px) = 일정 | 탭 패널(대화·쪽지·…),  wide3(1000px~) = 탭 패널(쪽지·…) | 일정 | 대화 */
-  body.wide main { display: grid; overflow: hidden; grid-template-rows: auto minmax(0, 1fr); }
-  body.wide2 main { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); grid-template-areas: "cal nav" "cal side"; }
-  body.wide3 main { grid-template-columns: minmax(260px, .85fr) minmax(0, 1.3fr) minmax(300px, 1fr); grid-template-areas: "nav cal chat" "side cal chat"; }
+  /* v226 넓은 화면(폴드 편 화면·태블릿·PC 창): 일정은 오른쪽 전체 높이, 탭 줄은 왼쪽 칸 아래에 모음.
+     wide2(600~999px) = 탭 화면 | 일정,  wide3(1000px~) = 탭 화면(쪽지·…) | 대화 | 일정 */
+  body.wide main { display: grid; overflow: hidden; grid-template-rows: minmax(0, 1fr) auto; }
+  body.wide2 main { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); grid-template-areas: "side cal" "nav cal"; }
+  body.wide3 main { grid-template-columns: minmax(260px, .85fr) minmax(300px, 1fr) minmax(0, 1.3fr); grid-template-areas: "side chat cal" "nav chat cal"; }
   body.wide .view { display: none; animation: none !important; }
-  body.wide .view.on { display: block; grid-area: side; overflow-y: auto; min-height: 0; }
+  body.wide .view.on { display: block; grid-area: side; overflow-y: auto; min-height: 0; border-right: 1px solid var(--line); }
   body.wide .view.chat-v.on { display: flex; height: auto; }
-  body.wide #v-cal { display: block; grid-area: cal; grid-row: 1 / span 2; overflow-y: auto; min-height: 0; border-right: 1px solid var(--line); }
-  body.wide3 #v-chat { display: flex; flex-direction: column; grid-area: chat; grid-row: 1 / span 2; min-height: 0; padding: 0; border-left: 1px solid var(--line); }
-  body.wide nav.bot { grid-area: nav; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 1fr; border-top: 0; border-bottom: 1px solid var(--line); padding: 4px; }
+  body.wide #v-cal { display: block; grid-area: cal; grid-row: 1 / span 2; overflow-y: auto; min-height: 0; }
+  body.wide3 #v-chat { display: flex; flex-direction: column; grid-area: chat; grid-row: 1 / span 2; min-height: 0; padding: 0; border-right: 1px solid var(--line); }
+  body.wide nav.bot { grid-area: nav; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 4px 4px calc(4px + env(safe-area-inset-bottom)); border-right: 1px solid var(--line); }
   body.wide nav.bot button { flex-direction: row; justify-content: center; gap: 4px; font-size: 12px; }
   body.wide nav.bot button .ic { font-size: 14px; }
   body.wide nav.bot button[data-v="cal"], body.wide3 nav.bot button[data-v="chat"] { display: none; }
-  body.wide3 nav.bot, body.wide3 .view.on { border-right: 1px solid var(--line); }
   .cc-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--muted); }
   .cc-dot.on { background: var(--ok); }
   .cc-dot.late { background: var(--warn); }
@@ -2926,7 +2925,7 @@ function startAuth() {
 }
 $("auth-btn").addEventListener("click", startAuth);
 
-/* v226 화면 폭에 따라 넓은 배치로: 가로 600px·세로 500px 이상(갤럭시 폴드를 편 화면 ~880px, 태블릿, PC 창). 접은 화면·폰 가로 모드는 그대로 */
+/* v226 화면 폭에 따라 넓은 배치로(일정은 오른쪽, 탭 줄은 왼쪽 칸 아래): 가로 600px·세로 500px 이상(갤럭시 폴드를 편 화면 ~880px, 태블릿, PC 창). 접은 화면·폰 가로 모드는 그대로 */
 (function wideLayout() {
   var nav = $("bot-nav"), mainEl = document.querySelector("main"), t = 0;
   function apply() {
@@ -2937,7 +2936,7 @@ $("auth-btn").addEventListener("click", startAuth);
     document.body.classList.toggle("wide", nw > 0);
     document.body.classList.toggle("wide2", nw === 2);
     document.body.classList.toggle("wide3", nw === 3);
-    if (nw) mainEl.appendChild(nav); else mainEl.parentNode.insertBefore(nav, mainEl.nextSibling);
+    if (nw) mainEl.appendChild(nav); else mainEl.parentNode.insertBefore(nav, mainEl.nextSibling);   // 넓으면 탭 줄을 왼쪽 칸 아래로
     setTab(TAB);
   }
   window.addEventListener("resize", function () { clearTimeout(t); t = setTimeout(apply, 150); });
