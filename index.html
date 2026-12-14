@@ -2825,6 +2825,21 @@ function onConnected() {
   renderActive();
   syncState(true);
   ccLoad(true);
+  gdSaveCid();
+}
+/* v225 PC 먼데이의 '제어' 버튼이 이 페이지를 Client ID 를 붙여 열 수 있게 먼데이_관리/mobile_client.json 에 남김 (값이 같으면 안 씀).
+   Client ID 는 비밀이 아니고 공개 저장소가 아닌 사용자 드라이브에만 둠 */
+function gdSaveCid() {
+  if (!GD.cid || !GD.rootId) return;
+  gdFind("name='mobile_client.json' and '" + GD.rootId + "' in parents").then(function (fs) {
+    if (!fs.length) return gdUploadJson("mobile_client.json", GD.rootId, { cid: GD.cid });
+    return gdDownloadJson(fs[0].id).then(function (d) {
+      if (d && d.cid === GD.cid) return;
+      return gdFetch("https://www.googleapis.com/upload/drive/v3/files/" + fs[0].id + "?uploadType=media", {
+        method: "PATCH", headers: { "Content-Type": "application/json; charset=UTF-8" }, body: JSON.stringify({ cid: GD.cid })
+      });
+    });
+  }).catch(function () {});
 }
 function startAuth() {
   var cid = ($("cid-in").value || "").trim();
@@ -2867,6 +2882,8 @@ $("auth-btn").addEventListener("click", startAuth);
       $("auth-gate").hidden = false;
     });
   }
+  var tm = /[?&]tab=([a-z]+)/.exec(location.search);     // v225 PC '제어' 버튼은 ?tab=ctrl 로 엶
+  if (tm && TAB_ORDER.indexOf(tm[1]) >= 0) setTab(tm[1]);
   setInterval(function () { if (!document.hidden && GD.token && GD.rootId) { syncState(false); if (TAB === "ctrl") ccLoad(true); } }, 10000);
 })();
 </script>
