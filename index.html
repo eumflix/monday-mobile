@@ -54,8 +54,8 @@
   /* v226 넓은 화면(폴드 편 화면·태블릿·PC 창): 일정은 오른쪽 전체 높이, 탭 줄은 왼쪽 칸 아래에 모음.
      wide2(600~999px) = 탭 화면 | 일정,  wide3(1000px~) = 탭 화면(쪽지·…) | 대화 | 일정 */
   body.wide main { display: grid; overflow: hidden; grid-template-rows: minmax(0, 1fr) auto; }
-  body.wide2 main { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); grid-template-areas: "side cal" "nav cal"; }
-  body.wide3 main { grid-template-columns: minmax(260px, .85fr) minmax(300px, 1fr) minmax(0, 1.3fr); grid-template-areas: "side chat cal" "nav chat cal"; }
+  body.wide2 main { grid-template-areas: "side cal" "nav cal"; }
+  body.wide3 main { grid-template-areas: "side chat cal" "nav chat cal"; }
   body.wide .view { display: none; animation: none !important; }
   body.wide .view.on { display: block; grid-area: side; overflow-y: auto; min-height: 0; border-right: 1px solid var(--line); }
   body.wide .view.chat-v.on { display: flex; height: auto; }
@@ -65,6 +65,12 @@
   body.wide nav.bot button { flex-direction: row; justify-content: center; gap: 4px; font-size: 12px; }
   body.wide nav.bot button .ic { font-size: 14px; }
   body.wide nav.bot button[data-v="cal"], body.wide3 nav.bot button[data-v="chat"] { display: none; }
+  /* 칸 경계 손잡이: 끌어서 넓이 조절(기억됨), 두 번 누르면 기본 넓이 */
+  body.wide main { position: relative; }
+  .wsplit { position: absolute; top: 0; bottom: 0; width: 14px; margin-left: -7px; z-index: 5; cursor: col-resize; touch-action: none; display: none; }
+  body.wide .wsplit { display: block; }
+  .wsplit::after { content: ""; position: absolute; left: 6px; top: 0; bottom: 0; width: 2px; background: transparent; transition: background .15s; }
+  .wsplit:hover::after, .wsplit.drag::after { background: var(--brand); opacity: .35; }
   .cc-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--muted); }
   .cc-dot.on { background: var(--ok); }
   .cc-dot.late { background: var(--warn); }
@@ -2937,7 +2943,42 @@ $("auth-btn").addEventListener("click", startAuth);
     document.body.classList.toggle("wide2", nw === 2);
     document.body.classList.toggle("wide3", nw === 3);
     if (nw) mainEl.appendChild(nav); else mainEl.parentNode.insertBefore(nav, mainEl.nextSibling);   // 넓으면 탭 줄을 왼쪽 칸 아래로
+    cols();
     setTab(TAB);
+  }
+  /* 칸 경계 위치(main 폭에 대한 비율). 기본은 왼쪽이 조금 넓게. 끌면 localStorage 에 기억 */
+  var DEF = { 2: [0.54], 3: [0.36, 0.68] }, LS_SPLIT = "monday_mobile_split", SP = {};
+  try { SP = JSON.parse(localStorage.getItem(LS_SPLIT) || "{}") || {}; } catch (e) { SP = {}; }
+  function bounds() { var b = SP[WIDE]; return (b && b.length === DEF[WIDE].length) ? b : DEF[WIDE].slice(); }
+  var hs = [0, 1].map(function (i) {
+    var h = el("div", "wsplit"); h.title = "끌어서 넓이 조절 · 두 번 누르면 기본";
+    var lastTap = 0;
+    function reset() { delete SP[WIDE]; cols(); try { localStorage.setItem(LS_SPLIT, JSON.stringify(SP)); } catch (e) {} }
+    h.addEventListener("pointerdown", function (e) {
+      e.preventDefault();
+      if (Date.now() - lastTap < 350) { lastTap = 0; reset(); return; }     // 두 번 누르기(터치 포함) = 기본 넓이
+      lastTap = Date.now();
+      h.setPointerCapture(e.pointerId); h.classList.add("drag");
+      function mv(ev) {
+        var r = mainEl.getBoundingClientRect(), b = bounds(), x = (ev.clientX - r.left) / r.width, gap = 220 / r.width;
+        var lo = (i > 0 ? b[i - 1] : 0) + gap, hi = (i < b.length - 1 ? b[i + 1] : 1) - gap;
+        b[i] = Math.max(lo, Math.min(hi, x)); SP[WIDE] = b; cols();
+      }
+      function up() {
+        h.classList.remove("drag"); h.removeEventListener("pointermove", mv); h.removeEventListener("pointerup", up); h.removeEventListener("pointercancel", up);
+        try { localStorage.setItem(LS_SPLIT, JSON.stringify(SP)); } catch (e2) {}
+      }
+      h.addEventListener("pointermove", mv); h.addEventListener("pointerup", up); h.addEventListener("pointercancel", up);
+    });
+    mainEl.appendChild(h);
+    return h;
+  });
+  function cols() {
+    if (!WIDE) { mainEl.style.gridTemplateColumns = ""; return; }
+    var b = bounds(), prev = 0, fr = [];
+    b.concat([1]).forEach(function (x) { fr.push("minmax(0, " + (x - prev).toFixed(4) + "fr)"); prev = x; });
+    mainEl.style.gridTemplateColumns = fr.join(" ");
+    hs.forEach(function (h, i) { h.style.display = i < b.length ? "" : "none"; if (i < b.length) h.style.left = (b[i] * 100) + "%"; });
   }
   window.addEventListener("resize", function () { clearTimeout(t); t = setTimeout(apply, 150); });
   apply();
