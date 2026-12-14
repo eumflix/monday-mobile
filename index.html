@@ -2829,18 +2829,60 @@ function onConnected() {
 }
 /* v225 PC 먼데이의 '제어' 버튼이 이 페이지를 Client ID 를 붙여 열 수 있게 먼데이_관리/mobile_client.json 에 남김 (값이 같으면 안 씀).
    Client ID 는 비밀이 아니고 공개 저장소가 아닌 사용자 드라이브에만 둠 */
+function gdPutJson(name, obj) {     // 먼데이_관리 안의 작은 JSON 파일을 만들거나 덮어씀
+  return gdFind("name='" + name + "' and '" + GD.rootId + "' in parents").then(function (fs) {
+    if (!fs.length) return gdUploadJson(name, GD.rootId, obj);
+    return gdFetch("https://www.googleapis.com/upload/drive/v3/files/" + fs[0].id + "?uploadType=media", {
+      method: "PATCH", headers: { "Content-Type": "application/json; charset=UTF-8" }, body: JSON.stringify(obj)
+    });
+  });
+}
 function gdSaveCid() {
   if (!GD.cid || !GD.rootId) return;
   gdFind("name='mobile_client.json' and '" + GD.rootId + "' in parents").then(function (fs) {
-    if (!fs.length) return gdUploadJson("mobile_client.json", GD.rootId, { cid: GD.cid });
-    return gdDownloadJson(fs[0].id).then(function (d) {
-      if (d && d.cid === GD.cid) return;
-      return gdFetch("https://www.googleapis.com/upload/drive/v3/files/" + fs[0].id + "?uploadType=media", {
-        method: "PATCH", headers: { "Content-Type": "application/json; charset=UTF-8" }, body: JSON.stringify({ cid: GD.cid })
-      });
-    });
-  }).catch(function () {});
+    return fs.length ? gdDownloadJson(fs[0].id) : null;
+  }).then(function (d) { if (!d || d.cid !== GD.cid) return gdPutJson("mobile_client.json", { cid: GD.cid }); }).catch(function () {});
 }
+/* v226 상단 PC 이름을 누르면 모바일과 연동할 PC 를 고름: 먼데이_관리/mobile_pick.json {node} 에 적으면
+   그 PC 가 켜져 있는 동안 동기화를 맡음(mobile_sync.pick_sync_leader). '자동'은 우선순위(교무실→음악실→메인→헤드리스) */
+function openPcPick() {
+  var sh = $("sheet"); sh.hidden = false; sh.textContent = "";
+  var h = el("div", "sheet-h"), cl = el("button", "btn", "닫기");
+  cl.addEventListener("click", function () { sh.hidden = true; });
+  h.appendChild(el("b", "", "연동할 PC")); h.appendChild(cl); sh.appendChild(h);
+  var b = el("div", "sheet-b"); sh.appendChild(b);
+  function row(label, sub, node, on) {
+    var c = el("button", "card"); c.type = "button";
+    c.style.cssText = "display:flex;align-items:center;gap:8px;width:100%;text-align:left;color:inherit;font:inherit" + (on ? "" : ";opacity:.45");
+    c.appendChild(el("b", "", label)); c.appendChild(el("span", "grow"));
+    c.appendChild(el("span", "tsub", sub));
+    if (!on) { c.disabled = true; return b.appendChild(c); }
+    c.addEventListener("click", function () {
+      sh.hidden = true; toast("연동 PC 를 바꾸는 중…");
+      gdPutJson("mobile_pick.json", { node: node, ts: Date.now() / 1000 }).then(function () {
+        toast(node ? ("'" + node + "' PC 로 바꿨어요. 10~20초 뒤 반영돼요.") : "자동(우선순위)으로 바꿨어요.", 4000);
+        setTimeout(function () { syncState(false); }, 15000);
+      }).catch(function (e) { toast((e && e.message) || "바꾸지 못했어요."); });
+    });
+    b.appendChild(c);
+  }
+  function draw() {
+    b.textContent = "";
+    b.appendChild(el("div", "tsub", "지금 연동: " + (ST.node || "없음")));
+    row("자동", "켜진 PC 중 우선순위대로", "", true);
+    if (!CC.loaded) { b.appendChild(el("div", "none", CC.err || "PC 목록을 읽는 중…")); return; }
+    CC.nodes.forEach(function (n) {
+      var ok = n.lv === "on" && (parseInt(n.version, 10) || 0) >= 226;
+      var sub = n.lv !== "on" ? "꺼짐" : ok ? ("v" + n.version + (n.name === ST.node ? " · 연동 중" : "")) : ("v" + (n.version || "?") + " · 업데이트 필요");
+      row(n.name, sub, n.name, ok);
+    });
+  }
+  draw();
+  if (!CC.loaded) { var t = setInterval(function () { if (CC.loaded || CC.err || sh.hidden) { clearInterval(t); if (!sh.hidden) draw(); } }, 500); ccLoad(true); }
+}
+$("sync-pill").style.cursor = "pointer";
+$("sync-pill").title = "눌러서 연동할 PC 바꾸기";
+$("sync-pill").addEventListener("click", openPcPick);
 function startAuth() {
   var cid = ($("cid-in").value || "").trim();
   if (!cid) { $("auth-err").textContent = "Google OAuth Client ID 를 입력해 주세요."; return; }
