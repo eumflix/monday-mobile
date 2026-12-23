@@ -2353,6 +2353,7 @@ function ccRender() {
 
     var meta = [];
     if (n.msgr) meta.push("쪽지: " + n.msgr);
+    if (n.studio_mcp) meta.push("Studio MCP: " + n.studio_mcp);
     if (n.gemini) meta.push("Gemini: " + (gMap[n.gemini] || n.gemini) + ((n.g_pct !== null && n.g_pct !== undefined) ? (" (" + n.g_pct + "%)") : ""));
     if (n.tokens && n.tokens.today) {
       var tot = 0; Object.keys(n.tokens.today).forEach(function (k) { tot += Number((n.tokens.today[k] && n.tokens.today[k].tok) || 0); });
@@ -2378,8 +2379,9 @@ function ccRender() {
       sr.appendChild(bs); c.appendChild(sr);
     });
 
+    var mcpActLbl = (n.studio_mcp && n.studio_mcp !== "미설치") ? "Studio MCP 갱신" : "Studio MCP 설치";
     var acts = el("div", "cc-act");
-    [["업데이트", "[업데이트]", true], ["재시작", "[재시작]", true], ["화면 보기", "[캡처]", false], ["실행중 앱", "[실행중앱]", false], ["끄기", "[종료]", true]].forEach(function (a) {
+    [["업데이트", "[업데이트]", true], ["재시작", "[재시작]", true], ["화면 보기", "[캡처]", false], ["실행중 앱", "[실행중앱]", false], ["메신저 실행", "[메신저실행]", false], [mcpActLbl, "[스튜디오MCP설치]", true], ["끄기", "[종료]", true]].forEach(function (a) {
       var bt = el("button", "btn" + (a[0] === "끄기" ? " warn" : ""), a[0]);
       bt.addEventListener("click", function () {
         if (a[2] && !confirm(n.name + "에서 '" + a[0] + "'을 실행할까요?")) return;
