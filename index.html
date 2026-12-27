@@ -142,6 +142,15 @@
   .chat-bar textarea { flex: 1; min-width: 0; resize: none; max-height: 100px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; line-height: 1.4; }
   .mitem { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px solid var(--line); }
   .mwarn { color: var(--danger); font-size: 13px; margin-top: 6px; white-space: pre-line; }
+  /* v241 할러데이 탭 안의 타임 튜너 (web/time-tuner.html 을 그대로 띄움) */
+  #v-hol.tt { display: none; padding: 0; }
+  #v-hol.tt.on, body.wide #v-hol.tt.on { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
+  .hol-seg { flex: none; display: flex; gap: 6px; margin-bottom: 10px; }
+  .hol-seg .btn[aria-selected="true"] { background: var(--brand); color: var(--brand-fg); }
+  #v-hol.tt .hol-seg { margin: 0; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+  #tt-box { flex: 1; min-height: 0; }
+  #tt-box iframe { display: block; width: 100%; height: 100%; border: 0; }
+  #v-hol.tt.full { position: fixed; inset: 0; z-index: 30; height: auto !important; background: var(--bg); padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); animation: none; }
   .sheet { position: fixed; inset: 0; background: var(--bg); z-index: 40; display: flex; flex-direction: column; }
   .sheet[hidden] { display: none; }
   .sheet-h { flex: none; display: flex; align-items: center; gap: 8px; padding: calc(10px + env(safe-area-inset-top)) 12px 10px;
@@ -304,7 +313,16 @@
       </div>
     </div>
   </section>
-  <section id="v-hol" class="view"></section>
+  <section id="v-hol" class="view">
+    <div class="hol-seg" role="tablist">
+      <button class="btn" role="tab" id="seg-hol" aria-selected="true">할러데이</button>
+      <button class="btn" role="tab" id="seg-tt" aria-selected="false">타임 튜너</button>
+      <span class="grow"></span>
+      <button class="btn" id="tt-full" hidden>전체 화면</button>
+    </div>
+    <div id="hol-main"></div>
+    <div id="tt-box" hidden></div>
+  </section>
   <section id="v-hub" class="view"></section>
   <section id="v-ctrl" class="view"></section>
 </main>
@@ -1875,8 +1893,214 @@ $("c-hist").addEventListener("click", function () {
 })();
 
 /* ── 4. 할러데이 (출결 메모 + 교무실→음악실→메인→헤드리스 원격 실행) ── */
+/* ── v241 할러데이 탭 안의 타임 튜너: PC 와 같은 화면(time-tuner.html)을 iframe 으로 띄우고, 저장·근태·학사일정 요청에는 mondayTuner 가 답함 ── */
+var TT_ON = false, TT_FRAME = null;
+window.mondayTuner = {
+  call: function (path, body) { return ttCall(path, body); },
+  hidden: function () { return !TT_ON || TAB !== "hol"; }
+};
+function ttTheme() {
+  try { TT_FRAME.contentDocument.documentElement.setAttribute("data-theme", document.documentElement.getAttribute("data-theme") === "black" ? "dark" : "light"); } catch (e) {}
+}
+function ttWake() {      // 다시 보일 때 바로 새 내용을 확인
+  try { if (TT_FRAME && !window.mondayTuner.hidden()) TT_FRAME.contentDocument.dispatchEvent(new Event("visibilitychange")); } catch (e) {}
+}
+function ttShow(on) {
+  TT_ON = on;
+  $("v-hol").classList.toggle("tt", on);
+  if (!on) ttFull(false);
+  $("hol-main").hidden = on; $("tt-box").hidden = !on; $("tt-full").hidden = !on;
+  $("seg-hol").setAttribute("aria-selected", String(!on)); $("seg-tt").setAttribute("aria-selected", String(on));
+  if (on && !TT_FRAME) {
+    TT_FRAME = el("iframe"); TT_FRAME.title = "타임 튜너";
+    TT_FRAME.addEventListener("load", ttTheme);
+    TT_FRAME.src = "time-tuner.html";
+    $("tt-box").appendChild(TT_FRAME);
+  } else if (on) ttWake();
+}
+function ttFull(on) { $("v-hol").classList.toggle("full", on); $("tt-full").textContent = on ? "원래 크기" : "전체 화면"; }
+$("seg-hol").addEventListener("click", function () { ttShow(false); });
+$("seg-tt").addEventListener("click", function () { ttShow(true); });
+$("tt-full").addEventListener("click", function () { ttFull(!$("v-hol").classList.contains("full")); });
+new MutationObserver(ttTheme).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+/* 드라이브의 `먼데이_관리/타임튜너` 를 바로 읽고 씀(PC 가 모두 꺼져 있어도 됨). 규칙은 PC 의 timetable_store.py 와 같아야 함:
+   기기마다 자기 파일(state/<이름>.json)에만 쓰고, 사람이 바꾼 것이 다 들어 있는 것 중 rev 가 가장 큰 것을 '지금 내용'으로 봄. */
+var TTS = { pc: "", dirs: {}, cache: {}, own: null, one: {}, q: Promise.resolve() };
+var TT_KEEP = 40, TT_KEEP_NOTED = 20, TT_GAP = 30 * 60 * 1000, TT_HIST = /^(\d{8}-\d{6})_(\d+)_([^_]*)_(.+)\.json$/;
+(function () {
+  var id = "";
+  try { id = localStorage.getItem("monday_mobile_ttid") || ""; } catch (e) {}
+  if (!/^[a-z0-9]{4,8}$/.test(id)) {
+    id = Math.random().toString(36).slice(2, 8); while (id.length < 4) id += "0";
+    try { localStorage.setItem("monday_mobile_ttid", id); } catch (e) {}
+  }
+  TTS.pc = "휴대폰 " + id;
+})();
+function ttStamp(d) { return iso(d) + "T" + pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds()); }
+async function ttList(folderId) {      // 이름마다 가장 새 파일 하나 (100개가 넘으면 이어서 받음)
+  var out = {}, tok = "";
+  do {
+    var r = await gdFetch("https://www.googleapis.com/drive/v3/files?fields=nextPageToken,files(id,name,modifiedTime)&orderBy=modifiedTime%20desc&pageSize=100&q="
+      + encodeURIComponent("'" + folderId + "' in parents and trashed=false") + (tok ? "&pageToken=" + encodeURIComponent(tok) : ""));
+    var d = await r.json();
+    (d.files || []).forEach(function (f) { if (!out[f.name]) out[f.name] = f; });
+    tok = d.nextPageToken || "";
+  } while (tok);
+  return out;
+}
+async function ttDir(sub, make) {      // 타임튜너/<sub> 의 id. 없으면 '' (make 면 만듦)
+  if (TTS.dirs[sub]) return TTS.dirs[sub];
+  if (!GD.rootId) throw new Error("드라이브 연결 전");
+  var parent = GD.rootId, names = ["타임튜너", sub], id = "";
+  for (var i = 0; i < 2; i++) {
+    if (make) id = await gdEnsureFolder(names[i], parent);
+    else {
+      var fs = await gdFind("mimeType='application/vnd.google-apps.folder' and name='" + names[i] + "' and '" + parent + "' in parents");
+      if (!fs.length) return "";
+      id = fs[0].id;
+    }
+    parent = id;
+  }
+  return (TTS.dirs[sub] = id);
+}
+function ttPut(folderId, name, fileId, obj) {
+  if (!fileId) return gdUploadJson(name, folderId, obj);
+  return gdFetch("https://www.googleapis.com/upload/drive/v3/files/" + fileId + "?uploadType=media&fields=id", {
+    method: "PATCH", headers: { "Content-Type": "application/json; charset=UTF-8" }, body: JSON.stringify(obj)
+  }).then(function (r) { return r.json(); });
+}
+async function ttAll() {
+  var dir = await ttDir("state"), fs = dir ? await ttList(dir) : {}, out = [];
+  var names = Object.keys(fs).filter(function (n) { return /\.json$/.test(n); });
+  await Promise.all(names.map(async function (n) {
+    var f = fs[n], sig = f.id + "|" + f.modifiedTime, c = TTS.cache[n];
+    if (!c || c.sig !== sig) {
+      var text = await (await gdFetch("https://www.googleapis.com/drive/v3/files/" + f.id + "?alt=media", { cache: "no-store" })).text(), o = null;
+      try { o = JSON.parse(text); } catch (e) {}      // 깨진 파일은 전에 읽은 것을 씀. 못 읽은 것(네트워크)은 위에서 멈춰 다른 기기 것을 덮지 않음
+      if (o && o.format === "timetable_state" && o.data && typeof o.data === "object" && o.pc === n.slice(0, -5)) TTS.cache[n] = { sig: sig, id: f.id, o: o };
+    }
+    if (TTS.cache[n]) out.push(TTS.cache[n].o);
+  }));
+  /* 방금 저장한 것이 드라이브 목록에 늦게 나타나도 옛 내용으로 돌아가지 않게 */
+  if (TTS.own) {
+    var mine = out.filter(function (o) { return o.pc === TTS.pc; })[0];
+    if (!mine || mine.rev < TTS.own.rev) out = out.filter(function (o) { return o !== mine; }).concat([TTS.own]);
+  }
+  return out;
+}
+function ttId(o) { return o.rev + "-" + o.pc; }
+function ttSaw(x, y) {      // y 에서 사람이 바꾼 것이 x 에 다 들어 있나
+  var h = String(y.hid || "0-"), i = h.indexOf("-");
+  return Number(h.slice(0, i)) <= ((x.vv || {})[h.slice(i + 1)] || 0);
+}
+function ttBest(al) {
+  return al.filter(function (o) { return !al.some(function (x) { return ttSaw(x, o) && !ttSaw(o, x); }); })
+    .sort(function (a, b) { return b.rev - a.rev || (b.by === "user") - (a.by === "user") || (b.ts || 0) - (a.ts || 0) || (a.pc < b.pc ? 1 : -1); })[0] || null;
+}
+function ttView(best, al) {
+  var left = al.filter(function (o) { return o !== best && ((best.vv || {})[o.pc] || 0) < (o.hrev || 0); }).map(ttId);
+  return { id: ttId(best), hid: best.hid || "", pc: best.pc, saved_at: best.saved_at, by: best.by, left: left, me: TTS.pc };
+}
+async function ttGet(have, pc) {
+  var al = await ttAll(), best = pc ? al.filter(function (o) { return o.pc === pc; })[0] : ttBest(al);
+  if (!best) return { status: 404, body: { error: "none" } };
+  var v = ttView(best, pc ? [] : al);
+  if (v.id === have) v.same = true; else v.data = best.data;
+  return { status: 200, body: v };
+}
+async function ttSave(b) {
+  var al = await ttAll(), best = ttBest(al), own = al.filter(function (o) { return o.pc === TTS.pc; })[0], me = TTS.pc;
+  if (best && ttId(best) !== (b.base || "") && !b.force) return { status: 409, body: ttView(best, al) };
+  if (best) await ttKeepBefore(best);
+  var now = new Date(), human = (b.by || "user") === "user", vv = {};
+  var rev = al.reduce(function (m, o) { return Math.max(m, o.rev); }, 0) + 1;
+  (b.force ? al : best ? [best] : []).forEach(function (o) { Object.keys(o.vv || {}).forEach(function (k) { vv[k] = Math.max(o.vv[k], vv[k] || 0); }); });
+  vv[me] = rev;
+  var o = { format: "timetable_state", rev: rev, pc: me, saved_at: ttStamp(now), ts: now.getTime() / 1000, by: human ? "user" : "auto",
+            hid: human ? rev + "-" + me : (best || {}).hid || "", vv: vv, hrev: human ? rev : (own || {}).hrev || 0, data: b.data };
+  var dir = await ttDir("state", true), name = me + ".json", fid = TTS.fid || (TTS.cache[name] || {}).id || "";
+  var r;
+  try { r = await ttPut(dir, name, fid, o); }
+  catch (e) { TTS.fid = ""; delete TTS.cache[name]; throw e; }      // 파일이 지워졌으면 다음에 새로 만듦
+  TTS.fid = (r && r.id) || fid; TTS.own = o;
+  return { status: 200, body: ttView(o, al.filter(function (x) { return x.pc !== me; })) };
+}
+async function ttHist() {
+  var dir = await ttDir("history"), fs = dir ? await ttList(dir) : {};
+  return Object.keys(fs).map(function (n) {
+    var m = TT_HIST.exec(n);
+    return m && { f: n, at: m[1], n: Number(m[2]), note: m[3], pc: m[4], id: fs[n].id };
+  }).filter(Boolean).sort(function (a, b) { return a.at < b.at ? 1 : a.at > b.at ? -1 : (b.note ? 1 : 0) - (a.note ? 1 : 0); });
+}
+async function ttAdd(data, note, pc, when) {
+  var n = 0; try { n = JSON.parse(data["ts.changes"] || "[]").length; } catch (e) {}
+  var name = ttStamp(when).replace(/[-:]/g, "").replace("T", "-") + "_" + n + "_" + note + "_" + pc + ".json";
+  await gdUploadJson(name, await ttDir("history", true), { format: "timetable_history", saved_at: ttStamp(when), pc: pc, kept_by: TTS.pc, data: data });
+  try {      // 오래된 것 정리는 이 휴대폰 이름이 붙은 것만 (드라이브 휴지통으로)
+    var mine = (await ttHist()).filter(function (h) { return h.pc === TTS.pc; });
+    var old = mine.filter(function (h) { return !h.note; }).slice(TT_KEEP).concat(mine.filter(function (h) { return h.note; }).slice(TT_KEEP_NOTED));
+    for (var i = 0; i < old.length; i++) await gdFetch("https://www.googleapis.com/drive/v3/files/" + old[i].id, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: '{"trashed":true}' });
+  } catch (e) {}
+  return name;
+}
+async function ttKeepBefore(best) {      // 새로 저장하기 직전 내용을 30분에 한 번만 남김 (못 남겨도 저장은 계속)
+  try {
+    var when = new Date(best.saved_at), last = (await ttHist()).filter(function (h) { return !h.note; })[0];
+    var at = last && new Date(+last.at.slice(0, 4), +last.at.slice(4, 6) - 1, +last.at.slice(6, 8), +last.at.slice(9, 11), +last.at.slice(11, 13), +last.at.slice(13, 15));
+    if (!at || when - at >= TT_GAP) await ttAdd(best.data, "", best.pc, when);
+  } catch (e) {}
+}
+async function ttHistGet(name) {
+  var h = (await ttHist()).filter(function (x) { return x.f === name; })[0], o = h && await gdDownloadJson(h.id);
+  return o && o.data ? { status: 200, body: { saved_at: o.saved_at, pc: o.pc, data: o.data } } : { status: 404, body: { error: "none" } };
+}
+async function ttNewest(q) {      // 조건에 맞는 가장 새 파일의 내용 (바뀌지 않았으면 다시 받지 않음)
+  var fs = await gdFind(q);
+  if (!fs.length) return null;
+  var sig = fs[0].id + "|" + fs[0].modifiedTime, c = TTS.one[q];
+  if (!c || c.sig !== sig) c = TTS.one[q] = { sig: sig, o: await gdDownloadJson(fs[0].id) };
+  return c.o;
+}
+async function ttRoute(path, b) {
+  var u = new URL(path, "https://x"), p = u.pathname, q = u.searchParams, o;
+  if (p === "/api/status") return { status: 200, body: { ok: true, ai: false, store: true } };
+  if (p === "/api/inbox") return { status: 200, body: ST.tuner_inbox && ST.tuner_inbox.items ? ST.tuner_inbox : { version: "none", items: [] } };
+  if (p === "/api/absences") {
+    o = await ttNewest("name='neis_absences.json'");
+    return o && o.format === "neis_absences" ? { status: 200, body: o } : { status: 404, body: { error: "no absences" } };
+  }
+  if (p === "/api/calendar" && b) {      // 학교 찾기·새로 받기는 켜져 있는 PC 가 대신 함
+    o = await gdSendCmd({ op: "tuner", path: p, body: b }, 30);
+    return o && o.status ? { status: o.status, body: o.body } : { status: 502, body: { error: (o && o.error) || "" } };
+  }
+  if (p === "/api/calendar") {
+    o = await ttNewest("name='school_calendar.json' and '" + GD.rootId + "' in parents");
+    if (!o || o.format !== "school_calendar" || !o.school) return { status: 200, body: { school: null } };
+    var out = { school: o.school, fetched_at: o.fetched_at, from: o.from, to: o.to, err: "" };
+    if (q.get("have") && q.get("have") === o.fetched_at) out.same = true; else out.events = o.events || [];
+    return { status: 200, body: out };
+  }
+  if (p === "/api/state") return b ? ttSave(b) : ttGet(q.get("have") || "", q.get("pc") || "");
+  if (p === "/api/history" && b) {
+    var note = String(b.note || "백업").replace(/[\\/:*?"<>|\s_]+/g, " ").trim().slice(0, 40) || "백업", last = (await ttHist()).filter(function (h) { return h.note === note; })[0];
+    if (last) { o = await ttHistGet(last.f); if (o.status === 200 && ttSame(o.body.data, b.data)) return { status: 200, body: { ok: true, f: last.f } }; }
+    return { status: 200, body: { ok: true, f: await ttAdd(b.data, note, TTS.pc, new Date()) } };
+  }
+  if (p === "/api/history") return q.get("f") ? ttHistGet(q.get("f")) : { status: 200, body: { items: await ttHist() } };
+  return { status: 404, body: { error: "not found" } };
+}
+function ttSame(a, b) { var k = Object.keys(a); return k.length === Object.keys(b).length && k.every(function (x) { return a[x] === b[x]; }); }
+function ttCall(path, body) {      // 저장·읽기가 서로 끼어들지 않게 한 번에 하나씩 (시간이 걸리는 학교 찾기는 따로)
+  if (!GD.token || !GD.rootId) return Promise.resolve(path === "/api/status" ? { status: 200, body: { ok: true, ai: false, store: true } } : { status: 503, body: { error: "login" } });
+  if (!/^\/api\/(state|history)/.test(path)) return ttRoute(path, body);
+  var p = TTS.q.then(function () { return ttRoute(path, body); });
+  TTS.q = p.catch(function () {});
+  return p;
+}
+
 function holRender() {
-  var box = $("v-hol"); box.textContent = "";
+  var box = $("hol-main"); box.textContent = "";
   var sb = makeSyncBanner(); if (sb) box.appendChild(sb);
   var today = iso(new Date()), att = ST.att || { marks: {}, memos: [], history: [] }, hol = ST.holiday || { tasks: [] };
   var marked = !!att.marks[today];
@@ -2794,6 +3018,7 @@ function setTab(v, dir) {
   });
   Array.prototype.forEach.call($("bot-nav").querySelectorAll("button"), function (b) { b.classList.toggle("on", b.getAttribute("data-v") === v); });
   if (v === "ctrl" && !CC.loaded) ccLoad(false);
+  if (v === "hol") ttWake();
   renderActive();
 }
 $("bot-nav").addEventListener("click", function (e) {
